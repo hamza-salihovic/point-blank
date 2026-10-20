@@ -6,7 +6,7 @@ on:
 
 jobs:
   sync-to-github:
-    runs-on: docker
+    runs-on: 42austria-public-runner
     steps:
       - name: Create issue on GitHub
         env:
