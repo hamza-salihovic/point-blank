@@ -6,7 +6,7 @@ on:
 
 jobs:
   sync-to-github:
-    runs-on: 42austria-public-runner
+    runs-on: ubuntu-latest
     steps:
       - name: Create issue on GitHub
         env:
