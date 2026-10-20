@@ -2,7 +2,7 @@ name: Sync Issues and Comments to GitHub
 
 on:
   issues:
-    types: [opened, edited, closed, reopened, deleted]
+    types: [opened, edited, closed, reopened]
   issue_comment:
     types: [created, edited, deleted]
 
@@ -180,28 +180,6 @@ jobs:
                       print(f"Failed to update issue: {status} {result}", file=sys.stderr)
                       sys.exit(1)
                   print(f"Updated GitHub Issue #{gh_num} title and description")
-
-              elif event_action == "deleted":
-                  gh_issue = find_github_issue()
-                  if not gh_issue:
-                      print(f"No GitHub issue to close for deleted Forgejo #{f_num}")
-                  else:
-                      gh_num = gh_issue["number"]
-                      title = gh_issue.get("title", "")
-                      if gh_issue.get("state") == "closed" and title.startswith("[DELETED] "):
-                          print(f"GitHub Issue #{gh_num} is already marked deleted")
-                      else:
-                          if not title.startswith("[DELETED] "):
-                              title = f"[DELETED] {title}"
-                          status, result = request(
-                              "PATCH",
-                              f"/repos/{gh_repo}/issues/{gh_num}",
-                              {"state": "closed", "title": title},
-                          )
-                          if status != 200:
-                              print(f"Failed to mark deleted issue: {status} {result}", file=sys.stderr)
-                              sys.exit(1)
-                          print(f"Closed and marked GitHub Issue #{gh_num} as deleted")
 
           elif event_name == "issue_comment":
               gh_issue = require_issue()
