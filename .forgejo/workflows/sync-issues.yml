@@ -1,0 +1,43 @@
+name: Sync Issues to GitHub
+
+on:
+  issues:
+    types: [opened]
+
+jobs:
+  sync-to-github:
+    runs-on: docker
+    steps:
+      - name: Create issue on GitHub
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          python3 -c "
+          import os, json, urllib.request
+
+          token = os.environ['GH_TOKEN']
+          url = 'https://api.github.com/repos/hamza-salihovic/ft_transcendence/issues'
+          title = os.environ.get('ISSUE_TITLE', '')
+          actor = os.environ.get('ACTOR', '')
+          raw_body = os.environ.get('ISSUE_BODY', '')
+
+          payload = {
+              'title': title,
+              'body': f'*(Gespiegelt aus Forgejo von @{actor})*\n\n{raw_body}'
+          }
+
+          req = urllib.request.Request(
+              url,
+              data=json.dumps(payload).encode('utf-8'),
+              headers={
+                  'Authorization': f'Bearer {token}',
+                  'Accept': 'application/vnd.github+json',
+                  'User-Agent': 'Forgejo-Actions-Sync'
+              }
+          )
+          with urllib.request.urlopen(req) as resp:
+              print(f'GitHub API Status: {resp.status}')
+          "
