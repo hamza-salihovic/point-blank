@@ -1,43 +1,258 @@
-name: Sync Issues to GitHub
+name: Sync Issues and Comments to GitHub
 
 on:
   issues:
-    types: [opened]
+    types: [opened, edited, closed, reopened, deleted]
+  issue_comment:
+    types: [created, edited, deleted]
 
 jobs:
   sync-to-github:
+    if: ${{ !github.event.issue.pull_request }}
     runs-on: ubuntu-latest
     steps:
-      - name: Create issue on GitHub
+      - name: Process Issue or Comment Event
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
+          GITHUB_REPO: "hamza-salihovic/ft_transcendence"
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          ACTOR: ${{ github.actor }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          FORGEJO_ISSUE_NUM: ${{ github.event.issue.number }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
-          ACTOR: ${{ github.actor }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
         run: |
-          python3 -c "
-          import os, json, urllib.request
+          python3 - << 'EOF'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
 
-          token = os.environ['GH_TOKEN']
-          url = 'https://api.github.com/repos/hamza-salihovic/ft_transcendence/issues'
-          title = os.environ.get('ISSUE_TITLE', '')
-          actor = os.environ.get('ACTOR', '')
-          raw_body = os.environ.get('ISSUE_BODY', '')
+          gh_token = os.environ["GH_TOKEN"]
+          gh_repo = os.environ["GITHUB_REPO"]
+          event_name = os.environ["EVENT_NAME"]
+          event_action = os.environ["EVENT_ACTION"]
+          actor = os.environ.get("ACTOR", "unknown")
+          issue_author = os.environ.get("ISSUE_AUTHOR") or actor
+          comment_author = os.environ.get("COMMENT_AUTHOR") or actor
+          f_num = os.environ["FORGEJO_ISSUE_NUM"]
+          mapping_label = f"forgejo-id-{f_num}"
+          api = "https://api.github.com"
 
-          payload = {
-              'title': title,
-              'body': f'*(Gespiegelt aus Forgejo von @{actor})*\n\n{raw_body}'
-          }
+          def request(method, path, payload=None, params=None):
+              url = f"{api}{path}"
+              if params:
+                  url = f"{url}?{urllib.parse.urlencode(params)}"
+              data = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(
+                  url,
+                  data=data,
+                  method=method,
+                  headers={
+                      "Authorization": f"Bearer {gh_token}",
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "Forgejo-Actions-Sync",
+                      "Content-Type": "application/json",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req) as resp:
+                      raw = resp.read().decode()
+                      return resp.status, json.loads(raw) if raw else None
+              except urllib.error.HTTPError as exc:
+                  raw = exc.read().decode()
+                  try:
+                      parsed = json.loads(raw) if raw else None
+                  except json.JSONDecodeError:
+                      parsed = raw
+                  return exc.code, parsed
 
-          req = urllib.request.Request(
-              url,
-              data=json.dumps(payload).encode('utf-8'),
-              headers={
-                  'Authorization': f'Bearer {token}',
-                  'Accept': 'application/vnd.github+json',
-                  'User-Agent': 'Forgejo-Actions-Sync'
-              }
-          )
-          with urllib.request.urlopen(req) as resp:
-              print(f'GitHub API Status: {resp.status}')
-          "
+          def ensure_label():
+              status, body = request(
+                  "POST",
+                  f"/repos/{gh_repo}/labels",
+                  {
+                      "name": mapping_label,
+                      "color": "ededed",
+                      "description": f"Mirror of Forgejo issue #{f_num}",
+                  },
+              )
+              if status == 201:
+                  return
+              already = (
+                  status == 422
+                  and isinstance(body, dict)
+                  and any(err.get("code") == "already_exists" for err in (body.get("errors") or []))
+              )
+              if already:
+                  return
+              print(f"Failed to ensure label {mapping_label}: {status} {body}", file=sys.stderr)
+              sys.exit(1)
+
+          def find_github_issue():
+              status, body = request(
+                  "GET",
+                  f"/repos/{gh_repo}/issues",
+                  params={"labels": mapping_label, "state": "all", "per_page": "100"},
+              )
+              if status != 200 or not isinstance(body, list):
+                  print(f"Failed to list issues: {status} {body}", file=sys.stderr)
+                  sys.exit(1)
+              issues = [item for item in body if "pull_request" not in item]
+              return issues[0] if issues else None
+
+          def require_issue():
+              gh_issue = find_github_issue()
+              if not gh_issue:
+                  print(f"No corresponding GitHub issue found for Forgejo #{f_num}", file=sys.stderr)
+                  sys.exit(1)
+              return gh_issue
+
+          def find_comment(gh_num, marker):
+              page = 1
+              while True:
+                  status, body = request(
+                      "GET",
+                      f"/repos/{gh_repo}/issues/{gh_num}/comments",
+                      params={"per_page": "100", "page": str(page)},
+                  )
+                  if status != 200 or not isinstance(body, list):
+                      print(f"Failed to list comments: {status} {body}", file=sys.stderr)
+                      sys.exit(1)
+                  for comment in body:
+                      if marker in (comment.get("body") or ""):
+                          return comment
+                  if len(body) < 100:
+                      return None
+                  page += 1
+
+          if event_name == "issues":
+              title = os.environ.get("ISSUE_TITLE", "") or ""
+              raw_body = os.environ.get("ISSUE_BODY", "") or ""
+
+              if event_action == "opened":
+                  ensure_label()
+                  existing = find_github_issue()
+                  if existing:
+                      print(f"GitHub Issue #{existing['number']} already mirrors Forgejo #{f_num}")
+                  else:
+                      body = f"*(Mirrored from Forgejo by @{issue_author})*\n\n{raw_body}"
+                      status, created = request(
+                          "POST",
+                          f"/repos/{gh_repo}/issues",
+                          {"title": title, "body": body, "labels": [mapping_label]},
+                      )
+                      if status != 201 or not isinstance(created, dict):
+                          print(f"Failed to create issue: {status} {created}", file=sys.stderr)
+                          sys.exit(1)
+                      print(f"Created GitHub Issue #{created['number']} for Forgejo #{f_num}")
+
+              elif event_action in ("closed", "reopened"):
+                  gh_issue = require_issue()
+                  gh_num = gh_issue["number"]
+                  target_state = "closed" if event_action == "closed" else "open"
+                  status, result = request(
+                      "PATCH",
+                      f"/repos/{gh_repo}/issues/{gh_num}",
+                      {"state": target_state},
+                  )
+                  if status != 200:
+                      print(f"Failed to update state: {status} {result}", file=sys.stderr)
+                      sys.exit(1)
+                  print(f"Updated GitHub Issue #{gh_num} state to {target_state}")
+
+              elif event_action == "edited":
+                  gh_issue = require_issue()
+                  gh_num = gh_issue["number"]
+                  body = f"*(Mirrored from Forgejo by @{issue_author})*\n\n{raw_body}"
+                  status, result = request(
+                      "PATCH",
+                      f"/repos/{gh_repo}/issues/{gh_num}",
+                      {"title": title, "body": body},
+                  )
+                  if status != 200:
+                      print(f"Failed to update issue: {status} {result}", file=sys.stderr)
+                      sys.exit(1)
+                  print(f"Updated GitHub Issue #{gh_num} title and description")
+
+              elif event_action == "deleted":
+                  gh_issue = find_github_issue()
+                  if not gh_issue:
+                      print(f"No GitHub issue to close for deleted Forgejo #{f_num}")
+                  else:
+                      gh_num = gh_issue["number"]
+                      title = gh_issue.get("title", "")
+                      if gh_issue.get("state") == "closed" and title.startswith("[DELETED] "):
+                          print(f"GitHub Issue #{gh_num} is already marked deleted")
+                      else:
+                          if not title.startswith("[DELETED] "):
+                              title = f"[DELETED] {title}"
+                          status, result = request(
+                              "PATCH",
+                              f"/repos/{gh_repo}/issues/{gh_num}",
+                              {"state": "closed", "title": title},
+                          )
+                          if status != 200:
+                              print(f"Failed to mark deleted issue: {status} {result}", file=sys.stderr)
+                              sys.exit(1)
+                          print(f"Closed and marked GitHub Issue #{gh_num} as deleted")
+
+          elif event_name == "issue_comment":
+              gh_issue = require_issue()
+              gh_num = gh_issue["number"]
+              comment_body = os.environ.get("COMMENT_BODY", "") or ""
+              comment_id = os.environ.get("COMMENT_ID", "")
+              marker = f"<!-- forgejo-comment-id: {comment_id} -->"
+              existing_comment = find_comment(gh_num, marker)
+              formatted = f"{marker}\n*(Comment by @{comment_author} in Forgejo)*:\n\n{comment_body}"
+
+              def create_comment():
+                  status, result = request(
+                      "POST",
+                      f"/repos/{gh_repo}/issues/{gh_num}/comments",
+                      {"body": formatted},
+                  )
+                  if status != 201:
+                      print(f"Failed to create comment: {status} {result}", file=sys.stderr)
+                      sys.exit(1)
+                  print(f"Mirrored comment to GitHub Issue #{gh_num}")
+
+              if event_action == "created":
+                  if existing_comment:
+                      print(f"Comment {comment_id} already mirrored to GitHub Issue #{gh_num}")
+                  else:
+                      create_comment()
+
+              elif event_action == "edited":
+                  if not existing_comment:
+                      create_comment()
+                  else:
+                      status, result = request(
+                          "PATCH",
+                          f"/repos/{gh_repo}/issues/comments/{existing_comment['id']}",
+                          {"body": formatted},
+                      )
+                      if status != 200:
+                          print(f"Failed to update comment: {status} {result}", file=sys.stderr)
+                          sys.exit(1)
+                      print(f"Updated comment {comment_id} on GitHub Issue #{gh_num}")
+
+              elif event_action == "deleted":
+                  if not existing_comment:
+                      print(f"Comment {comment_id} was not mirrored; nothing to delete")
+                  else:
+                      status, result = request(
+                          "DELETE",
+                          f"/repos/{gh_repo}/issues/comments/{existing_comment['id']}",
+                      )
+                      if status != 204:
+                          print(f"Failed to delete comment: {status} {result}", file=sys.stderr)
+                          sys.exit(1)
+                      print(f"Deleted comment {comment_id} from GitHub Issue #{gh_num}")
+          EOF
