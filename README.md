@@ -1,4 +1,4 @@
-*This project has been created as part of the 42 curriculum by hasaliho, vpoka, johuber, kmautner.*
+*This project has been created as part of the 42 curriculum by hasaliho, vpoka, johuber, kmashkoo, kmautner.*
 
 # ft_transcendence — Point Blank
 
