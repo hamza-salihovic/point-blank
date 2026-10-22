@@ -1,0 +1,40 @@
+name: CI - Lint & Typecheck
+
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [dev]
+
+jobs:
+  typecheck-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Root & Workspace Dependencies
+        run: npm ci
+
+      - name: Validate Shared Contracts
+        run: |
+          cd shared
+          npm run typecheck
+
+      - name: Typecheck & Lint Backend
+        run: |
+          cd backend
+          npm run lint
+          npm run typecheck
+
+      - name: Typecheck & Lint Frontend
+        run: |
+          cd frontend
+          npm run lint
+          npm run typecheck
