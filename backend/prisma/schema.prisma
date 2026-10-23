@@ -1,0 +1,104 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  BLOCKED
+}
+
+enum MatchStatus {
+  PENDING
+  IN_PROGRESS
+  FINISHED
+  ABORTED
+}
+
+enum ShellType {
+  LIVE
+  BLANK
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  username     String   @unique
+  passwordHash String
+  avatarUrl    String?
+  wins         Int      @default(0)
+  losses       Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  friendshipsRequested Friendship[]  @relation("FriendshipRequester")
+  friendshipsReceived  Friendship[]  @relation("FriendshipAddressee")
+  matchesAsPlayer1     Match[]       @relation("MatchPlayer1")
+  matchesAsPlayer2     Match[]       @relation("MatchPlayer2")
+  matchesWon           Match[]       @relation("MatchWinner")
+  roundsShot           RoundLog[]    @relation("RoundShooter")
+  roundsTargeted       RoundLog[]    @relation("RoundTarget")
+  messagesSent         ChatMessage[] @relation("ChatSender")
+  messagesReceived     ChatMessage[] @relation("ChatRecipient")
+}
+
+model Friendship {
+  id          String           @id @default(uuid())
+  requesterId String
+  addresseeId String
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id])
+  addressee User @relation("FriendshipAddressee", fields: [addresseeId], references: [id])
+
+  @@unique([requesterId, addresseeId])
+}
+
+model Match {
+  id         String      @id @default(uuid())
+  player1Id  String
+  player2Id  String?
+  status     MatchStatus @default(PENDING)
+  winnerId   String?
+  createdAt  DateTime    @default(now())
+  finishedAt DateTime?
+
+  player1 User       @relation("MatchPlayer1", fields: [player1Id], references: [id])
+  player2 User?      @relation("MatchPlayer2", fields: [player2Id], references: [id])
+  winner  User?      @relation("MatchWinner", fields: [winnerId], references: [id])
+  rounds  RoundLog[]
+}
+
+model RoundLog {
+  id          String    @id @default(uuid())
+  matchId     String
+  roundNumber Int
+  shooterId   String
+  targetId    String
+  shell       ShellType
+  roundEnded  Boolean
+  createdAt   DateTime  @default(now())
+
+  match   Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  shooter User  @relation("RoundShooter", fields: [shooterId], references: [id])
+  target  User  @relation("RoundTarget", fields: [targetId], references: [id])
+}
+
+model ChatMessage {
+  id          String   @id @default(uuid())
+  senderId    String
+  recipientId String
+  content     String
+  createdAt   DateTime @default(now())
+
+  sender    User @relation("ChatSender", fields: [senderId], references: [id])
+  recipient User @relation("ChatRecipient", fields: [recipientId], references: [id])
+}

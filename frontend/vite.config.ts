@@ -1,0 +1,33 @@
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vite";
+
+const frontendRoot = fileURLToPath(new URL(".", import.meta.url));
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@pointblank/shared": resolve(frontendRoot, "../shared/src/index.ts"),
+    },
+  },
+  server: {
+    host: "0.0.0.0",
+    port: 5173,
+    strictPort: true,
+    fs: {
+      allow: [frontendRoot, resolve(frontendRoot, "..")],
+    },
+    hmr: {
+      protocol: "wss",
+      host: "localhost",
+      clientPort: 443,
+    },
+    watch: {
+      usePolling: true,
+      interval: 300,
+    },
+  },
+});
