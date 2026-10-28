@@ -26,6 +26,13 @@ jobs:
         run: |
           cd shared
           npm run typecheck
+          npm run build
+
+      - name: Generate Prisma Client
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+        run: npm run prisma:generate
 
       - name: Typecheck & Lint Backend
         run: |
