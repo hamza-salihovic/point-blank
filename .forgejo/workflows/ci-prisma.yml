@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'backend/prisma/**'
+      - 'backend/prisma.config.ts'
       - 'backend/package.json'
 
 jobs:
@@ -19,11 +20,17 @@ jobs:
           node-version: 20
           cache: 'npm'
 
-      - name: Install Backend Dependencies
-        run: cd backend && npm ci
+      - name: Install Root & Workspace Dependencies
+        run: npm ci
 
       - name: Validate Prisma Schema Syntax
-        run: cd backend && npx prisma validate
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+        run: npx prisma validate
 
       - name: Verify Client Generation
-        run: cd backend && npx prisma generate
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+        run: npx prisma generate
