@@ -9,13 +9,20 @@
 
 ## Description
 
-**Point Blank** is a short, high-tension, two-player tabletop web game built around live and blank shotgun shells, inspired by *Buckshot Roulette*. 
+**Point Blank** is a short, high-tension, two-player tabletop web game built around live and blank shotgun shells, inspired by *Buckshot Roulette*.
 
-Two players sit across from each other with a publicly known mix of live and blank shells placed face-down in a hidden order. On each turn, a player chooses one remaining shell and picks a target: themselves or their opponent. A blank shell passes the turn, while a live shell ends the round immediately. Presented in a dark, industrial, PS1-era low-poly 3D aesthetic.
+Two players sit across from each other with a publicly known mix of live and blank shells in a **hidden order**. Each player has **HP**. On your turn you fire at **yourself** or your **opponent** — the next shell in the magazine is consumed:
+
+* **Blank** on the opponent → no damage, turn passes.
+* **Blank** on yourself → no damage, **you keep the turn**.
+* **Live** → the target loses 1 HP; turn passes (if both still alive).
+* A **round** ends when a player reaches **0 HP**. Matches are **best-of-N** rounds.
+
+Presented in a dark, industrial, PS1-era low-poly 3D aesthetic. Items/charges may come later; v1 is the core shotgun loop. Full rules live in the [Forgejo wiki — Point Blank Game Mechanics](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Point-Blank-Mechanics).
 
 ### Planned Key Features
-* [ ] **Core Game Loop (v1):** 2-player turn-based matches, known shell counts, hidden order, best-of-N rounds.
-* [ ] **Single-Player vs. AI:** Playable mode against a probability-based AI opponent.
+* [ ] **Core Game Loop (v1):** 2-player turn-based matches, public shell counts, hidden order, HP damage, best-of-N rounds.
+* [ ] **Single-Player vs. AI:** Playable mode against a probability-based AI opponent (uses public counts only).
 * [ ] **3D Tabletop Scene:** Low-poly Three.js environment with PS1 dithering shaders.
 * [ ] **Real-Time Multiplayer:** Live 1v1 matches over WebSockets with reconnection support.
 * [ ] **User & Social System:** Authentication, profiles, avatars, friends list, real-time chat, and match history.
@@ -32,7 +39,7 @@ Two players sit across from each other with a publicly known mix of live and bla
 ### Quick Start
 ```bash
 # 1. Clone the repository
-git clone <repository_url> ft_transcendence
+git clone https://git.42austria.org/hasaliho/ft_transcendence.git
 cd ft_transcendence
 
 # 2. Set up environment variables
@@ -42,9 +49,11 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open [https://localhost](https://localhost). Caddy serves a local certificate, so Chrome warns on the first visit. Continue past that warning. The page lists the five seeded users (id and username): `hasaliho`, `vpoka`, `johuber`, `kmashkoo`, and `kmautner`. The same list is at [https://localhost/api/dev/users](https://localhost/api/dev/users).
+Open [https://localhost](https://localhost). Caddy serves a local certificate, so Chrome warns on the first visit. Continue past that warning. The page lists the five seeded users (id and username): `hasaliho`, `vpoka`, `johuber`, `kmashkoo`, and `kmautner`. The same list is at [https://localhost/api/dev/users](https://localhost/api/dev/users). Health check: [https://localhost/api/health](https://localhost/api/health).
 
 The values in `.env.example` are local development defaults, including `SEED_USER_PASSWORD`. `.env` is not committed. Browser traffic enters through HTTPS on port 443. Backend-to-database traffic stays on the Docker network and is not published to the host.
+
+More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Local-Development-Setup).
 
 ### Directory Structure
 
@@ -82,9 +91,10 @@ ft_transcendence/
 ## Project Management
 
 * **Task Tracking:** [Forgejo Issues](https://git.42austria.org/hasaliho/ft_transcendence/issues). The GitHub repository is a mirror and redirects issue creation there.
+* **Wiki:** [Forgejo Wiki](https://git.42austria.org/hasaliho/ft_transcendence/wiki) (setup, git workflow, game mechanics, socket contracts).
 * **Communication Channel:** `[TODO]`
 * **Meeting Schedule:** `[TODO]`
-* **Git Workflow:** Feature branches + Pull Request reviews before merging to `main`.
+* **Git Workflow:** Work on `feat/*` (etc.) from `dev` → PR + review into `dev`; promote stable `dev` → `main`. See [Git & Branching Workflow](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Git-Workflow).
 
 ---
 
@@ -121,7 +131,7 @@ v1 lives in `backend/prisma/schema.prisma`. `docker compose up` applies `backend
 
 | Feature | Status | Assigned Member(s) | Description |
 | --- | --- | --- | --- |
-| Core Game Logic Prototype | ⏳ Planned | Not assigned | Turn-based shell shuffling and target resolution in TypeScript. |
+| Core Game Logic Prototype | ⏳ Planned | Not assigned | Hidden shell order, public counts, HP damage, self/opponent targeting (see wiki). |
 | Authentication & Users | ⏳ Planned | Not assigned | Sign up, login (hashed/salted), profiles, and avatars. |
 | 3D Tabletop UI | ⏳ Planned | Not assigned | Three.js scene and PS1 post-processing shaders. |
 | Multiplayer & WebSockets | ⏳ Planned | Not assigned | Remote 1v1 matchmaking and disconnect handling. |
@@ -167,6 +177,7 @@ v1 lives in `backend/prisma/schema.prisma`. `docker compose up` applies `backend
 
 ### Documentation & References
 
+* [Project Wiki (Forgejo)](https://git.42austria.org/hasaliho/ft_transcendence/wiki)
 * [TypeScript Handbook](https://www.typescriptlang.org/docs/)
 * [React Documentation](https://react.dev/)
 * [NestJS Documentation](https://docs.nestjs.com/)
