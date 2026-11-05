@@ -55,6 +55,32 @@ The values in `.env.example` are local development defaults, including `SEED_USE
 
 More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Local-Development-Setup).
 
+### Tests
+
+[Vitest](https://vitest.dev/) runs the backend tests (`backend/src/**/*.spec.ts`). The gateway tests start the real `GameGateway` on a free port and drive it with real Socket.IO clients, so they need no browser and no database.
+
+```bash
+docker compose exec backend npm test
+
+# One file, or tests whose name matches a pattern
+docker compose exec backend npx -w @pointblank/backend vitest run src/game/game.gateway.spec.ts
+docker compose exec backend npx -w @pointblank/backend vitest run -t "join_room"
+```
+
+`npm test` works on the host as well. CI runs it in *CI - Lint & Typecheck*.
+
+### Manual Socket Test
+
+With the stack running, open [https://localhost/api/dev/socket-test](https://localhost/api/dev/socket-test) in three tabs, one after the other, and keep each tab's DevTools Console open. Each tab is one player: on load it sends `lobby:create_room` and then `lobby:join_room` for `room-123`.
+
+| Tab | Console output |
+| --- | --- |
+| 1 | `Room created`, `Room updated` with one player, then `Error: You are already in a room` |
+| 2 | `Error: Room already exists`, then `Room updated` with two players (tab 1 logs this update too) |
+| 3 | `Error: Room already exists`, then `Error: Room is full` |
+
+Use this URL instead of opening `backend/dev/socket-test.html` as a file. A `file://` page has a different origin, so the browser blocks its Socket.IO connection. The URL is not available in production.
+
 ### Directory Structure
 
 ```text
@@ -107,9 +133,10 @@ ft_transcendence/
 | **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, and `friends` exist. Only health and the dev user list are implemented. |
 | **Database & ORM** | PostgreSQL + Prisma 7 | In the repo | Schema, initial migration, and seed run on startup. |
 | **Validation** | Zod | In the repo | Shared game-state and socket-event contracts in `shared/`. |
+| **Testing** | Vitest | In the repo | Unit tests and Socket.IO gateway tests with real clients. |
 | **HTTPS** | Caddy | In the repo | Terminates TLS on `https://localhost` and proxies `/api` and `/socket.io` to Nest. |
 | **3D Graphics** | Three.js (`@react-three/fiber`) | Not started | Low-poly tabletop and PS1 shaders. |
-| **Real-Time** | Socket.io | Not started | Event names and payloads are defined in `shared/`. No gateway is installed. |
+| **Real-Time** | Socket.io | In progress | `GameGateway` with lobby rooms (#19). Event names and payloads are defined in `shared/`. |
 
 ---
 
@@ -148,7 +175,7 @@ v1 lives in `backend/prisma/schema.prisma`. `docker compose up` applies `backend
 | Category | Module Name | Type | Points | Status | Assigned Member(s) | Implementation Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | **Web** | Frontend + Backend Frameworks | Major | 2 | 🚧 Scaffolded | All | React (Vite) + NestJS apps are running. No product screens yet. |
-| **Web** | Real-time features (WebSockets) | Major | 2 | ⏳ Planned | `[TODO]` | Zod event contracts only. Socket.io is not installed. |
+| **Web** | Real-time features (WebSockets) | Major | 2 | 🚧 In progress | `[TODO]` | Socket.io gateway with lobby rooms; payloads validated with shared Zod contracts (#19). |
 | **Web** | User interaction (Chat, Profiles, Friends) | Major | 2 | ⏳ Planned | `[TODO]` | Direct chat, profiles, friend list |
 | **Web** | Use an ORM for the database | Minor | 1 | 🚧 Scaffolded | `[TODO]` | Prisma 7, PostgreSQL, migration, and seed. |
 | **Gaming** | Complete web-based game | Major | 2 | ⏳ Planned | `[TODO]` | *Point Blank* 1v1 tabletop game |

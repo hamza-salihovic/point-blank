@@ -7,6 +7,8 @@ on:
       - '**/Dockerfile'
       - '**/package*.json'
       - '.env.example'
+      - '**/docker-entrypoint.sh'
+      - 'proxy/Caddyfile'
 
 jobs:
   docker-build:

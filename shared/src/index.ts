@@ -19,6 +19,10 @@ export {
   clientEventNames,
   clientEvents,
   gameShootSchema,
+  lobbyErrorSchema,
+  lobbyRoomSchema,
+  lobbyRoomUpdatedSchema,
+  roomIdSchema,
   serverEventNames,
   serverEvents,
 } from "./socket-events.js";
@@ -26,4 +30,7 @@ export type {
   ChatMessagePayload,
   ChatSendPayload,
   GameShootPayload,
+  LobbyErrorPayload,
+  LobbyRoomPayload,
+  LobbyRoomUpdatedPayload,
 } from "./socket-events.js";

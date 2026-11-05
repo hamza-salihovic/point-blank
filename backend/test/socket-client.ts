@@ -1,0 +1,84 @@
+import type { INestApplication } from "@nestjs/common";
+import type { AddressInfo } from "node:net";
+import { io, type Socket } from "socket.io-client";
+
+export type Received = { event: string; payload: unknown };
+
+// Starts the app on a free port and returns its base URL
+export async function listen(app: INestApplication): Promise<string> {
+  await app.listen(0, "127.0.0.1");
+  const { port } = app.getHttpServer().address() as AddressInfo;
+  return `http://127.0.0.1:${port}`;
+}
+
+// Gives in-flight socket messages time to arrive, before asserting that nothing did
+export function settle(ms = 100): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// A real Socket.IO client that records every event the server sends it
+export class TestPlayer {
+  readonly received: Received[] = [];
+
+  private constructor(readonly socket: Socket) {
+    socket.onAny((event: string, payload: unknown) => {
+      this.received.push({ event, payload });
+    });
+  }
+
+  static async connect(url: string): Promise<TestPlayer> {
+    const socket = io(url, {
+      transports: ["websocket"],
+      forceNew: true,
+      reconnection: false,
+    });
+    const player = new TestPlayer(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once("connect", resolve);
+      socket.once("connect_error", reject);
+    });
+    return player;
+  }
+
+  get socketId(): string {
+    if (!this.socket.id) {
+      throw new Error("Socket is not connected");
+    }
+    return this.socket.id;
+  }
+
+  emit(event: string, payload: unknown): void {
+    this.socket.emit(event, payload);
+  }
+
+  // Emits `event` and resolves with the payload of the next `reply` event
+  async send<T = unknown>(event: string, payload: unknown, reply: string): Promise<T> {
+    const response = this.next<T>(reply);
+    this.emit(event, payload);
+    return response;
+  }
+
+  // The payload of the next `event` from now on; fails after `timeoutMs`
+  next<T = unknown>(event: string, timeoutMs = 2000): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const onEvent = (payload: T) => {
+        clearTimeout(timer);
+        resolve(payload);
+      };
+      const timer = setTimeout(() => {
+        this.socket.off(event, onEvent);
+        reject(new Error(`No "${event}" within ${timeoutMs}ms`));
+      }, timeoutMs);
+      this.socket.once(event, onEvent);
+    });
+  }
+
+  // Names of the events received after `mark` (a previous `received.length`)
+  eventsSince(mark: number): string[] {
+    return this.received.slice(mark).map((r) => r.event);
+  }
+
+  disconnect(): void {
+    this.socket.disconnect();
+  }
+}

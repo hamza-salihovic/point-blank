@@ -1,7 +1,8 @@
 import { Module } from "@nestjs/common";
-import { gameStateSchema } from "@pointblank/shared";
+import { GameGateway } from "./game.gateway";
+import { GameService } from "./game.service";
 
-export { gameStateSchema };
-
-@Module({})
+@Module({
+  providers: [GameGateway, GameService],
+})
 export class GameModule {}

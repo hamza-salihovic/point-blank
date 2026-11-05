@@ -10,6 +10,7 @@
     "dev:frontend": "npm run dev -w @pointblank/frontend",
     "dev:backend": "npm run start:dev -w @pointblank/backend",
     "lint": "npm run lint --workspaces --if-present",
-    "build:shared": "npm run build -w @pointblank/shared"
+    "build:shared": "npm run build -w @pointblank/shared",
+    "test": "npm run test --workspaces --if-present"
   }
 }

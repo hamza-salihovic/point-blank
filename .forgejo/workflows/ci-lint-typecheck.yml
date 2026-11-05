@@ -16,7 +16,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install Root & Workspace Dependencies
@@ -25,6 +25,7 @@ jobs:
       - name: Validate Shared Contracts
         run: |
           cd shared
+          npm run lint
           npm run typecheck
           npm run build
 
@@ -45,3 +46,6 @@ jobs:
           cd frontend
           npm run lint
           npm run typecheck
+
+      - name: Unit Tests
+        run: npm test
