@@ -1,0 +1,237 @@
+import type { INestApplication } from "@nestjs/common";
+import type { AuthUser, LobbyRoomUpdatedPayload } from "@pointblank/shared";
+import bcrypt from "bcryptjs";
+import request from "supertest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
+import { AUTH_COOKIE, AUTH_TTL_SECONDS } from "../src/auth/auth-cookie";
+import { PrismaService } from "../src/prisma/prisma.service";
+import { createTestApp, resetDatabase } from "./app";
+import { listen, TestPlayer } from "./socket-client";
+
+const PLAYER = {
+  username: "new_player",
+  email: "new.player@example.com",
+  password: "correct horse battery",
+};
+
+let app: INestApplication;
+let prisma: PrismaService;
+
+function http() {
+  return request(app.getHttpServer());
+}
+
+// The raw Set-Cookie line for the session cookie
+function sessionCookie(res: request.Response): string {
+  const header = res.headers["set-cookie"] as string | string[] | undefined;
+  const cookies = Array.isArray(header) ? header : header ? [header] : [];
+  const cookie = cookies.find((c) => c.startsWith(`${AUTH_COOKIE}=`));
+  if (!cookie) {
+    throw new Error(`Response did not set ${AUTH_COOKIE}`);
+  }
+  return cookie;
+}
+
+// "name=value" to send back, as a browser would
+function cookieHeader(res: request.Response): string {
+  return sessionCookie(res).split(";")[0];
+}
+
+function register(body: object = PLAYER) {
+  return http().post("/api/auth/register").send(body);
+}
+
+beforeAll(async () => {
+  app = await createTestApp();
+  prisma = app.get(PrismaService);
+});
+
+afterAll(async () => {
+  await app.close();
+});
+
+beforeEach(async () => {
+  await resetDatabase(app);
+});
+
+describe("POST /api/auth/register", () => {
+  it("creates the user, logs them in, and never returns the password hash", async () => {
+    const res = await register().expect(201);
+
+    expect(res.body).toEqual({
+      id: expect.any(String),
+      username: PLAYER.username,
+      email: PLAYER.email,
+    });
+
+    const cookie = sessionCookie(res);
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Secure");
+    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).toContain("Path=/");
+    expect(cookie).toContain(`Max-Age=${AUTH_TTL_SECONDS}`);
+
+    const stored = await prisma.user.findUniqueOrThrow({
+      where: { id: (res.body as AuthUser).id },
+    });
+    expect(stored.passwordHash).not.toContain(PLAYER.password);
+    await expect(bcrypt.compare(PLAYER.password, stored.passwordHash)).resolves.toBe(true);
+  });
+
+  it("stores username and email lowercased, so case variants are the same account", async () => {
+    const res = await register({
+      ...PLAYER,
+      username: "New_Player",
+      email: "New.Player@Example.COM",
+    }).expect(201);
+    expect(res.body).toMatchObject({ username: PLAYER.username, email: PLAYER.email });
+
+    await register({ ...PLAYER, username: "NEW_PLAYER", email: "other@example.com" }).expect(409);
+    await register({ ...PLAYER, username: "other_player", email: "NEW.PLAYER@example.com" }).expect(409);
+    await expect(prisma.user.count()).resolves.toBe(1);
+  });
+
+  it("answers 409 to the loser of two parallel registrations", async () => {
+    const results = await Promise.all([register(), register()]);
+
+    expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
+    await expect(prisma.user.count()).resolves.toBe(1);
+  });
+
+  it("rejects an invalid body with 400 and the Zod issues, and creates nothing", async () => {
+    const res = await register({ username: "x", email: "not-an-email", password: "short" }).expect(400);
+
+    expect(res.body.message).toBe("Validation failed");
+    const fields = (res.body.issues as { path: string[] }[]).map((issue) => issue.path[0]);
+    expect(fields).toEqual(["username", "email", "password"]);
+    expect(res.headers["set-cookie"]).toBeUndefined();
+    await expect(prisma.user.count()).resolves.toBe(0);
+  });
+});
+
+describe("POST /api/auth/login", () => {
+  beforeEach(async () => {
+    await register().expect(201);
+  });
+
+  it("logs in with the right password, whatever the email's case", async () => {
+    const res = await http()
+      .post("/api/auth/login")
+      .send({ email: "NEW.Player@example.com", password: PLAYER.password })
+      .expect(200);
+
+    expect(res.body).toEqual({
+      id: expect.any(String),
+      username: PLAYER.username,
+      email: PLAYER.email,
+    });
+    expect(sessionCookie(res)).toContain("HttpOnly");
+  });
+
+  it("gives the same 401 for a wrong password and an unknown email", async () => {
+    const wrongPassword = await http()
+      .post("/api/auth/login")
+      .send({ email: PLAYER.email, password: "wrong password" })
+      .expect(401);
+    const unknownEmail = await http()
+      .post("/api/auth/login")
+      .send({ email: "nobody@example.com", password: PLAYER.password })
+      .expect(401);
+
+    expect(wrongPassword.body).toEqual(unknownEmail.body);
+    expect(wrongPassword.headers["set-cookie"]).toBeUndefined();
+    expect(unknownEmail.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("rejects a malformed body with 400", async () => {
+    await http().post("/api/auth/login").send({ email: PLAYER.email }).expect(400);
+  });
+});
+
+describe("GET /api/auth/me (JwtAuthGuard)", () => {
+  it("returns the logged-in user", async () => {
+    const registered = await register().expect(201);
+
+    const res = await http()
+      .get("/api/auth/me")
+      .set("Cookie", cookieHeader(registered))
+      .expect(200);
+
+    expect(res.body).toEqual(registered.body);
+  });
+
+  it("answers 401 without a session cookie", async () => {
+    await http().get("/api/auth/me").expect(401);
+  });
+
+  it("answers 401 to a tampered token", async () => {
+    const registered = await register().expect(201);
+
+    await http()
+      .get("/api/auth/me")
+      .set("Cookie", `${cookieHeader(registered)}x`)
+      .expect(401);
+  });
+
+  it("answers 401 when the user behind a valid token no longer exists", async () => {
+    const registered = await register().expect(201);
+    await prisma.user.delete({ where: { id: (registered.body as AuthUser).id } });
+
+    await http()
+      .get("/api/auth/me")
+      .set("Cookie", cookieHeader(registered))
+      .expect(401);
+  });
+});
+
+describe("POST /api/auth/logout", () => {
+  it("clears the session cookie with the same attributes it was set with", async () => {
+    const res = await http().post("/api/auth/logout").expect(204);
+
+    const cookie = sessionCookie(res);
+    expect(cookie).toMatch(new RegExp(`^${AUTH_COOKIE}=;`));
+    expect(cookie).toContain("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Secure");
+    expect(cookie).toContain("Path=/");
+  });
+});
+
+describe("Socket.IO handshake with the login cookie", () => {
+  let url: string;
+  const sockets: TestPlayer[] = [];
+
+  // Socket.IO needs a real port; supertest above runs without one
+  beforeAll(async () => {
+    url = await listen(app);
+  });
+
+  afterEach(() => {
+    for (const socket of sockets.splice(0)) {
+      socket.disconnect();
+    }
+  });
+
+  it("connects with the cookie from register and seats the player under their own user id", async () => {
+    const registered = await register().expect(201);
+    const user = registered.body as AuthUser;
+
+    const player = await TestPlayer.connect(url, cookieHeader(registered));
+    sockets.push(player);
+    const update = await player.send<LobbyRoomUpdatedPayload>(
+      "lobby:create_room",
+      { roomId: "room-1" },
+      "lobby:room_updated",
+    );
+
+    expect(update.players).toEqual([user.id]);
+  });
+});

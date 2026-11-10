@@ -11,6 +11,14 @@
     "dev:backend": "npm run start:dev -w @pointblank/backend",
     "lint": "npm run lint --workspaces --if-present",
     "build:shared": "npm run build -w @pointblank/shared",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "npm run test:e2e -w @pointblank/backend"
+  },
+  "allowScripts": {
+    "@prisma/engines@7.10.1": true,
+    "@swc/core@1.16.21": true,
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true,
+    "prisma@7.10.1": true
   }
 }

@@ -16,5 +16,8 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.spec.ts"],
+    env: {
+      JWT_SECRET: "unit-test-secret",
+    },
   },
 });

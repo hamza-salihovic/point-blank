@@ -26,11 +26,13 @@ export class TestPlayer {
     });
   }
 
-  static async connect(url: string): Promise<TestPlayer> {
+  // `cookie` is sent as the handshake's Cookie header, like a browser sends the session cookie
+  static async connect(url: string, cookie?: string): Promise<TestPlayer> {
     const socket = io(url, {
       transports: ["websocket"],
       forceNew: true,
       reconnection: false,
+      extraHeaders: cookie ? { cookie } : undefined,
     });
     const player = new TestPlayer(socket);
     await new Promise<void>((resolve, reject) => {

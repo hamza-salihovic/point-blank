@@ -1,4 +1,14 @@
 export {
+  authUserSchema,
+  emailSchema,
+  loginSchema,
+  passwordSchema,
+  registerSchema,
+  usernameSchema,
+} from "./auth.js";
+export type { AuthUser, LoginPayload, RegisterPayload } from "./auth.js";
+
+export {
   gameStateSchema,
   lastActionSchema,
   playerSchema,
@@ -18,10 +28,12 @@ export {
   chatSendSchema,
   clientEventNames,
   clientEvents,
+  gameMatchEndedSchema,
   gameShootSchema,
   lobbyErrorSchema,
   lobbyRoomSchema,
   lobbyRoomUpdatedSchema,
+  matchEndReasonSchema,
   roomIdSchema,
   serverEventNames,
   serverEvents,
@@ -29,8 +41,10 @@ export {
 export type {
   ChatMessagePayload,
   ChatSendPayload,
+  GameMatchEndedPayload,
   GameShootPayload,
   LobbyErrorPayload,
   LobbyRoomPayload,
   LobbyRoomUpdatedPayload,
+  MatchEndReason,
 } from "./socket-events.js";

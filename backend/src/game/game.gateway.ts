@@ -1,4 +1,5 @@
 import { Logger } from "@nestjs/common";
+import { JwtService } from "@nestjs/jwt";
 import {
   ConnectedSocket,
   MessageBody,
@@ -10,9 +11,13 @@ import {
   WebSocketServer,
 } from "@nestjs/websockets";
 import { lobbyRoomSchema, type LobbyRoomPayload } from "@pointblank/shared";
+import { parseCookie } from "cookie";
 import { Server, Socket } from "socket.io";
+import { AUTH_COOKIE } from "../auth/auth-cookie";
+import { userIdFromToken } from "../auth/session";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
 import { GameService } from "./game.service";
+import { getPlayerId, setPlayerId } from "./player-id";
 
 @WebSocketGateway()
 export class GameGateway
@@ -23,14 +28,33 @@ export class GameGateway
   @WebSocketServer()
   server!: Server;
 
-  constructor(private readonly gameService: GameService) {}
+  constructor(
+    private readonly gameService: GameService,
+    private readonly jwt: JwtService,
+  ) {}
 
   afterInit(server: Server): void {
     this.gameService.setServer(server);
+
+    // Runs before the connection is accepted, so a client without a session
+    // only ever sees connect_error and never reaches a handler
+    server.use((client, next) => {
+      const cookies = parseCookie(client.handshake.headers.cookie ?? "");
+      void userIdFromToken(this.jwt, cookies[AUTH_COOKIE]).then((userId) => {
+        if (!userId) {
+          next(new Error("Unauthorized"));
+          return;
+        }
+        setPlayerId(client, userId);
+        next();
+      });
+    });
   }
 
   handleConnection(client: Socket): void {
-    this.logger.log(`Client connected: ${client.id}`);
+    this.logger.log(
+      `Client connected: ${client.id} (player ${getPlayerId(client)})`,
+    );
   }
 
   handleDisconnect(client: Socket): void {
