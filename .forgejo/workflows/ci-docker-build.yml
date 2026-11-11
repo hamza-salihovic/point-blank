@@ -10,6 +10,7 @@ on:
       - '.env.example'
       - '**/docker-entrypoint.sh'
       - 'proxy/Caddyfile'
+      - '.forgejo/scripts/check-workspace-volumes.mjs'
 
 jobs:
   docker-build:
@@ -23,6 +24,15 @@ jobs:
 
       - name: Test Docker Compose Configuration
         run: docker compose config --quiet
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The bind mount hides <workspace>/node_modules from the image unless a volume covers it
+      - name: Check Workspace node_modules Volumes
+        run: docker compose config --format json | node .forgejo/scripts/check-workspace-volumes.mjs
 
       - name: Build All Images
         run: docker compose build --parallel

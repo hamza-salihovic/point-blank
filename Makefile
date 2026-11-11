@@ -18,7 +18,8 @@ test:
 # Remove what can be rebuilt. The next make up reinstalls the packages. The database is kept.
 clean: down
 	project=$$(docker compose config | sed -n 's/^name: //p'); \
-	docker volume rm -f $${project}_backend_node_modules $${project}_frontend_node_modules
+	docker volume rm -f $${project}_backend_node_modules $${project}_frontend_node_modules \
+		$${project}_backend_workspace_node_modules
 	rm -rf shared/dist backend/dist frontend/dist backend/src/generated
 
 # Also delete the database, certificates and images. .env is kept.
