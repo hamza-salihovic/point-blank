@@ -1,8 +1,7 @@
-.git
-node_modules
-**/node_modules
-dist
-**/dist
-backend/src/generated
-.env
-*.md
+# Allow-list: the dev image only installs dependencies, the source arrives through the bind mount
+*
+!package.json
+!package-lock.json
+!frontend/package.json
+!backend/package.json
+!shared/package.json

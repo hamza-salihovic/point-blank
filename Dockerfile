@@ -9,11 +9,4 @@ COPY shared/package.json shared/package.json
 
 RUN npm ci
 
-COPY . .
-
-ENV DATABASE_URL=postgresql://pointblank:pointblank@db:5432/pointblank
-
-RUN npm run build -w @pointblank/shared \
-	&& npm run prisma:generate -w @pointblank/backend
-
 EXPOSE 3000 5173

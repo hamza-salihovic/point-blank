@@ -5,6 +5,7 @@ on:
     paths:
       - 'docker-compose.yml'
       - '**/Dockerfile'
+      - '.dockerignore'
       - '**/package*.json'
       - '.env.example'
       - '**/docker-entrypoint.sh'
