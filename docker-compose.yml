@@ -57,6 +57,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # The Makefile sets these to your ids. 1000 is the first user on most Linux systems.
+      args:
+        HOST_UID: ${HOST_UID:-1000}
+        HOST_GID: ${HOST_GID:-1000}
     # sh as PID 1 ignores SIGTERM, so every stop waited 10 s for SIGKILL. tini forwards it.
     init: true
     command: sh backend/docker-entrypoint.sh
@@ -68,7 +72,7 @@ services:
       - backend_workspace_node_modules:/app/backend/node_modules
       # npm's download cache: a reinstall after a lockfile change or make clean takes the
       # packages from here instead of downloading all of them again
-      - npm_cache:/root/.npm
+      - npm_cache:/npm-cache
     env_file:
       - .env
     environment:

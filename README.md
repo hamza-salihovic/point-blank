@@ -57,6 +57,8 @@ The `Makefile` wraps the common commands. `make up` (or just `make`) starts the 
 
 The backend container installs the dependencies on its first start, and again whenever `package-lock.json` has changed. The very first install needs the network and takes about 30 seconds. Later ones, after `make clean`, `make re` or a lockfile change, take the packages from npm's download cache (the `npm_cache` volume) and take about 5 seconds. After pulling new packages, restart the stack with `make down` and `make up`.
 
+The dev containers run as your user, so the files they write into the repository (`shared/dist`, `backend/src/generated`, new migrations) belong to you and not to root. `make up` adds your ids to `.env` as `HOST_UID` and `HOST_GID`. Plain `docker compose up` reads them from there, and without them uses 1000, the first user on most Linux systems.
+
 More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Local-Development-Setup).
 
 ### Tests

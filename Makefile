@@ -1,8 +1,16 @@
-.PHONY: up down test clean fclean re
+.PHONY: up down test clean fclean re host-user
+.DEFAULT_GOAL := up
+
+# The containers run as you, so the files they write into the repository are yours (Dockerfile).
+# Your ids go into .env once, so a plain docker compose up builds the image for the same user.
+# The volume mount points are created here: the Docker daemon would create them as root.
+host-user:
+	@grep -q '^HOST_UID=' .env 2>/dev/null || printf 'HOST_UID=%s\nHOST_GID=%s\n' "$$(id -u)" "$$(id -g)" >> .env
+	@mkdir -p node_modules backend/node_modules
 
 # Build and start the stack in the background. --wait returns once every healthcheck passes;
 # curl then checks the site end to end through Caddy.
-up:
+up: host-user
 	docker compose up --build -d --wait
 	@curl -skf -o /dev/null --retry 90 --retry-delay 2 --retry-all-errors https://localhost
 	@echo "Ready at https://localhost"
@@ -13,7 +21,7 @@ down:
 
 # Unit and e2e tests in a temporary container, including unpushed changes. Stop the stack first
 # if package-lock.json changed: the install then replaces node_modules under the running servers.
-test:
+test: host-user
 	docker compose run --rm backend sh -c "sh docker-install-deps.sh && npm run prisma:generate -w @pointblank/backend && npm test && npm run test:e2e"
 
 # Remove what can be rebuilt. The next make up reinstalls the packages. The database and npm's

@@ -14,5 +14,5 @@ if ! cmp -s package-lock.json node_modules/.installed-package-lock.json; then
 	mv "$installing" node_modules/.installed-package-lock.json
 	# npm's download cache stays in the npm_cache volume, so the next install takes most
 	# packages from there. Anything else cached here would end up in the container's layer.
-	rm -rf /root/.cache
+	rm -rf "$HOME/.cache"
 fi
