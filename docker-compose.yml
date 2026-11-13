@@ -9,44 +9,81 @@ services:
       - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    # Started alongside them: Caddy looks up each upstream per request, so it only returns 502
+    # until they answer. make up waits for the healthchecks and the site before it says Ready.
     depends_on:
       - frontend
       - backend
 
   frontend:
     image: pointblank-dev
+    # The backend service builds this image. Without this, compose first tries to pull it
+    # from Docker Hub when it is missing and prints "pull access denied".
+    pull_policy: never
+    # sh as PID 1 ignores SIGTERM, so every stop waited 10 s for SIGKILL. tini forwards it.
+    init: true
     command: sh frontend/docker-entrypoint.sh
     volumes:
       - .:/app
-      - frontend_node_modules:/app/node_modules
+      - node_modules:/app/node_modules
     environment:
       CHOKIDAR_USEPOLLING: "true"
+      # tini signals the whole process group: each sh -c that npm and nest start drops the
+      # SIGTERM, so without this Vite and Nest are only ever killed
+      TINI_KILL_PROCESS_GROUP: "1"
+    # Started alongside the backend, which installs the packages: the entrypoint waits for that
+    # install, and Vite reads shared/src, so it doesn't need the backend to answer
     depends_on:
-      backend:
-        condition: service_healthy
+      - backend
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:5173').then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      # The first start waits for the backend's install, as long as the backend's start_period
+      start_period: 600s
+      # Checked every second until the first pass, then every 5 s: each service waits for the
+      # one before it, so a 5 s gap here would hold back the proxy as well
+      start_interval: 1s
 
   backend:
     image: pointblank-dev
     build:
       context: .
       dockerfile: Dockerfile
+    # sh as PID 1 ignores SIGTERM, so every stop waited 10 s for SIGKILL. tini forwards it.
+    init: true
     command: sh backend/docker-entrypoint.sh
     volumes:
       - .:/app
-      - backend_node_modules:/app/node_modules
+      - node_modules:/app/node_modules
       # npm nests packages here when their version conflicts with the hoisted one (cookie@1).
-      # Without a volume, the bind mount above hides the copy in the image.
+      # Without a volume, npm ci would write them into the host folder through the bind mount.
       - backend_workspace_node_modules:/app/backend/node_modules
+      # npm's download cache: a reinstall after a lockfile change or make clean takes the
+      # packages from here instead of downloading all of them again
+      - npm_cache:/root/.npm
     env_file:
       - .env
     environment:
       CHOKIDAR_USEPOLLING: "true"
       TSC_WATCHFILE: UsePolling
       NODE_ENV: development
-      PRISMA_HIDE_UPDATE_MESSAGE: "1"
+      # See frontend: without it the SIGTERM never reaches Nest's shutdown hooks
+      TINI_KILL_PROCESS_GROUP: "1"
+      # Every prisma command (generate, migrate, seed: each start) reports usage to
+      # checkpoint.prisma.io and checks for updates. This turns off both, and the update notice.
+      CHECKPOINT_DISABLE: "1"
+    # Started alongside the database: the install and builds don't need it, and the entrypoint
+    # retries prisma migrate deploy until Postgres accepts connections
     depends_on:
-      db:
-        condition: service_healthy
+      - db
     healthcheck:
       test:
         [
@@ -58,7 +95,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
-      start_period: 180s
+      # Room for the first start, which installs the packages before the app answers. A passing
+      # check ends the start period early, so later starts don't wait for it.
+      start_period: 600s
+      start_interval: 1s
 
   db:
     image: postgres:16-alpine
@@ -73,11 +113,13 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 30s
+      start_interval: 1s
 
 volumes:
   pg_data:
   caddy_data:
   caddy_config:
-  frontend_node_modules:
-  backend_node_modules:
+  node_modules:
   backend_workspace_node_modules:
+  npm_cache:

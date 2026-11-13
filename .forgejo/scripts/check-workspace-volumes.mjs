@@ -1,10 +1,14 @@
-// Fails when package-lock.json nests packages under a workspace folder that a dev container
-// can't see. npm puts a package into <workspace>/node_modules when its version conflicts with
-// the hoisted one. The image has that folder, but the .:/app bind mount hides it, so the
-// service needs a named volume there (Docker fills a new volume from the image).
+// Fails when package-lock.json nests packages under a workspace folder that the dev containers
+// don't share through one named volume. npm puts a package into <workspace>/node_modules when
+// its version conflicts with the hoisted one. The backend installs every workspace
+// (docker-install-deps.sh): without a volume there, npm ci writes into the host folder through
+// the .:/app bind mount, and a service that mounts a different volume finds it empty.
 //
 // Usage: docker compose config --format json | node .forgejo/scripts/check-workspace-volumes.mjs
 import { readFileSync } from "node:fs";
+
+// The service whose entrypoint runs docker-install-deps.sh
+const installer = "backend";
 
 const compose = JSON.parse(readFileSync(0, "utf8"));
 const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
@@ -24,16 +28,21 @@ for (const workspace of workspaces) {
   if (nested.length === 0) continue;
 
   // A workspace with a service of the same name only runs there; any other one (shared) is
-  // loaded by every dev service.
-  const ownService = devServices.filter(([name]) => name === workspace);
+  // loaded by every dev service. The installer writes the packages, so it needs the volume too.
+  const runsIn = devServices.some(([name]) => name === workspace) ? [workspace] : devServices.map(([name]) => name);
   const target = `/app/${workspace}/node_modules`;
-  for (const [name, service] of ownService.length > 0 ? ownService : devServices) {
-    const mounted = service.volumes.some((volume) => volume.type === "volume" && volume.target === target);
-    if (mounted) {
+  const sources = new Set();
+  for (const [name, service] of devServices.filter(([name]) => name === installer || runsIn.includes(name))) {
+    const volume = service.volumes.find((volume) => volume.type === "volume" && volume.target === target);
+    if (volume) {
+      sources.add(volume.source);
       console.log(`ok: ${name} has a volume at ${target} (${nested.join(", ")})`);
     } else {
       missing.push(`service "${name}" has no named volume at ${target}, but package-lock.json nests ${nested.join(", ")} there`);
     }
+  }
+  if (sources.size > 1) {
+    missing.push(`services mount different volumes at ${target} (${[...sources].join(", ")}); they must share the one ${installer} installs into`);
   }
 }
 

@@ -53,7 +53,9 @@ Open [https://localhost](https://localhost). Caddy serves a local certificate, s
 
 The values in `.env.example` are local development defaults, including `SEED_USER_PASSWORD` and `JWT_SECRET`. `.env` is not committed. If your `.env` predates the auth API, add `JWT_SECRET` to it (any long random string, e.g. `openssl rand -hex 32`), otherwise the backend stops with `JWT_SECRET is not set`. Browser traffic enters through HTTPS on port 443. Backend-to-database traffic stays on the Docker network and is not published to the host.
 
-The `Makefile` wraps the common commands. `make up` (or just `make`) starts the stack in the background and waits until the site answers, and `make down` stops it. `make test` runs both test suites. `make clean` removes the packages and build output but keeps the database, and `make re` runs `clean` and then `up`. `make fclean` also deletes the database, certificates, and images.
+The `Makefile` wraps the common commands. `make up` (or just `make`) starts the stack in the background and waits until the site answers, and `make down` stops it. `make test` runs both test suites. `make clean` removes the packages and build output but keeps the database and npm's download cache, and `make re` runs `clean` and then `up`. `make fclean` also deletes the database, certificates, and images.
+
+The backend container installs the dependencies on its first start, and again whenever `package-lock.json` has changed. The very first install needs the network and takes about 30 seconds. Later ones, after `make clean`, `make re` or a lockfile change, take the packages from npm's download cache (the `npm_cache` volume) and take about 5 seconds. After pulling new packages, restart the stack with `make down` and `make up`.
 
 More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Local-Development-Setup).
 

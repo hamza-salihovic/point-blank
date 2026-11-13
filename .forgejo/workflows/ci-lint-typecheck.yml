@@ -65,3 +65,16 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_test
         run: npm run test:e2e
+
+      # The backend entrypoint runs migrate deploy and the seed on every start. Seed a fresh
+      # database twice: once as on a first start, once more as on every start after it.
+      - name: Migrate and Seed Twice
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_seed
+          SEED_USER_PASSWORD: ci
+          PGPASSWORD: ci
+        run: |
+          createdb -h localhost -U ci ci_seed
+          npm run prisma:deploy -w @pointblank/backend
+          npm run prisma:seed -w @pointblank/backend
+          npm run prisma:seed -w @pointblank/backend

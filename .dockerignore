@@ -1,7 +1,3 @@
-# Allow-list: the dev image only installs dependencies, the source arrives through the bind mount
+# The dev image copies nothing from the repository: the source arrives through the bind mount
+# and the dependencies are installed into a volume
 *
-!package.json
-!package-lock.json
-!frontend/package.json
-!backend/package.json
-!shared/package.json

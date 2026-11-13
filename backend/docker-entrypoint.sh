@@ -3,9 +3,7 @@ set -eu
 
 cd /app
 
-if [ ! -d node_modules/@nestjs/core ]; then
-	npm ci
-fi
+sh docker-install-deps.sh
 
 npm run build -w @pointblank/shared
 npm run prisma:generate -w @pointblank/backend
@@ -21,4 +19,5 @@ until npm run prisma:deploy -w @pointblank/backend; do
 done
 
 npm run prisma:seed -w @pointblank/backend
-npm run start:dev -w @pointblank/backend
+# exec so npm replaces sh and receives SIGTERM: Nest then runs its shutdown hooks
+exec npm run start:dev -w @pointblank/backend

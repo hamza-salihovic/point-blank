@@ -9,6 +9,7 @@ on:
       - '**/package*.json'
       - '.env.example'
       - '**/docker-entrypoint.sh'
+      - 'docker-install-deps.sh'
       - 'proxy/Caddyfile'
       - '.forgejo/scripts/check-workspace-volumes.mjs'
 
