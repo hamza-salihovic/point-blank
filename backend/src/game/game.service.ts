@@ -77,24 +77,57 @@ export class GameService {
     }
   }
 
+  leaveRoom(client: Socket, roomId: string): void {
+    if (this.seatOf(client) !== roomId) {
+      this.emitError(client, "You are not in this room");
+      return;
+    }
+
+    // Leave the channel first: the socket is still connected, unlike on a disconnect,
+    // and must not hear the room_updated or match_ended that vacating the seat sends
+    client.leave(channel(roomId));
+    this.vacateSeat(roomId, getPlayerId(client));
+
+    const payload: LobbyRoomPayload = { roomId };
+    client.emit("lobby:room_left", payload);
+  }
+
   handleDisconnect(client: Socket): void {
+    const roomId = this.seatOf(client);
+    if (roomId) {
+      this.vacateSeat(roomId, getPlayerId(client));
+    }
+  }
+
+  // The room where this socket holds its user's seat. Only the tab holding the seat counts:
+  // another tab of the same user can neither leave nor give it up by closing.
+  private seatOf(client: Socket): string | undefined {
     const playerId = getPlayerId(client);
     for (const [roomId, players] of this.rooms) {
-      // Only the tab holding the seat gives it up; another tab of the same user closing changes nothing
       if (players.get(playerId) === client.id) {
-        players.delete(playerId);
-        this.logger.log(`Removed player ${playerId} from room ${roomId}`);
-
-        // a running match ends by forfeit and closes the room;
-        // otherwise delete the room if empty
-        if (this.matches.has(roomId)) {
-          this.forfeitMatch(roomId, playerId);
-        } else if (players.size === 0) {
-          this.rooms.delete(roomId);
-        } else {
-          this.broadcastPlayers(roomId);
-        }
+        return roomId;
       }
+    }
+    return undefined;
+  }
+
+  // Frees a seat, whether its player left or lost the connection. Takes no socket, and does
+  // nothing when the seat is already free, so a later caller holding only ids can use it.
+  private vacateSeat(roomId: string, playerId: string): void {
+    const players = this.rooms.get(roomId);
+    if (!players?.delete(playerId)) {
+      return;
+    }
+    this.logger.log(`Removed player ${playerId} from room ${roomId}`);
+
+    // a running match ends by forfeit and closes the room;
+    // otherwise delete the room if empty
+    if (this.matches.has(roomId)) {
+      this.forfeitMatch(roomId, playerId);
+    } else if (players.size === 0) {
+      this.rooms.delete(roomId);
+    } else {
+      this.broadcastPlayers(roomId);
     }
   }
 

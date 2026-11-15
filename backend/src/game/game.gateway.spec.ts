@@ -261,7 +261,7 @@ describe("payload validation", () => {
     ["roomId over 20 chars", { roomId: "r".repeat(21) }],
     ["non-string roomId", { roomId: 42 }],
   ])("answers %s with an exception and changes nothing", async (_case, payload) => {
-    for (const event of ["lobby:create_room", "lobby:join_room"]) {
+    for (const event of ["lobby:create_room", "lobby:join_room", "lobby:leave_room"]) {
       const player = await connect();
 
       const error = await player.send<{ message: string; issues: unknown[] }>(
@@ -441,6 +441,113 @@ describe("leaving", () => {
 
     await settle();
     expect(a.eventsSince(mark)).toEqual([]);
+  });
+});
+
+describe("lobby:leave_room", () => {
+  // A room starts its match when the second player joins, so a waiting room only ever holds its creator
+  it("before the match: sends the leaver only room_left and deletes the room", async () => {
+    const a = await connect();
+    const b = await connect();
+    await createRoom(a, "room-1");
+    const mark = a.received.length;
+
+    const left = await a.send<LobbyRoomPayload>("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
+
+    expect(left).toEqual({ roomId: "room-1" });
+    await settle();
+    expect(a.eventsSince(mark)).toEqual(["lobby:room_left"]);
+    await expect(refused(b, "lobby:join_room", "room-1")).resolves.toEqual({
+      message: "Room does not exist",
+    });
+  });
+
+  it("lets the same socket create or join another room afterwards", async () => {
+    const a = await connect();
+    const b = await connect();
+    await createRoom(a, "room-1");
+    await createRoom(b, "room-2");
+
+    await a.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
+
+    await expect(joinRoom(a, "room-2")).resolves.toMatchObject({ roomId: "room-2" });
+  });
+
+  it("mid-match: the player who stayed wins by forfeit, and the leaver hears only room_left", async () => {
+    const { a, b, aId, stateForA } = await startMatch();
+    await settle();
+    const marks = [a.received.length, b.received.length];
+
+    const ended = a.next<GameMatchEndedPayload>("game:match_ended");
+    await b.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
+
+    await expect(ended).resolves.toEqual({
+      matchId: stateForA.matchId,
+      winnerUserId: aId,
+      reason: "forfeit",
+    });
+    await settle();
+    expect(a.eventsSince(marks[0])).toEqual(["game:match_ended"]);
+    expect(b.eventsSince(marks[1])).toEqual(["lobby:room_left"]);
+  });
+
+  it("mid-match: closes the room, so both players may sit down again", async () => {
+    const { a, b } = await startMatch();
+    const ended = a.next("game:match_ended");
+    await b.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
+    await ended;
+
+    await createRoom(a, "room-2");
+    await expect(joinRoom(b, "room-2")).resolves.toMatchObject({ roomId: "room-2" });
+  });
+
+  it("refuses a room the player has no seat in, and changes nothing", async () => {
+    const a = await connect();
+    const b = await connect();
+    await createRoom(a, "room-1");
+    await createRoom(b, "room-2");
+    const mark = a.received.length;
+
+    await expect(refused(b, "lobby:leave_room", "room-1")).resolves.toEqual({
+      message: "You are not in this room",
+    });
+    await expect(refused(b, "lobby:leave_room", "nope")).resolves.toEqual({
+      message: "You are not in this room",
+    });
+
+    await settle();
+    expect(a.eventsSince(mark)).toEqual([]);
+    // Both still hold their seats
+    await expect(refused(b, "lobby:create_room", "room-3")).resolves.toEqual({
+      message: "You are already in a room",
+    });
+    const update = await joinRoom(await connect(), "room-1");
+    expect(update.players).toHaveLength(2);
+  });
+
+  it("refuses a second tab of the seated user, so only the tab with the seat can leave", async () => {
+    const { a, b, aId } = await startMatch();
+    const idleTab = await connect(aId);
+    await settle();
+    const marks = [a.received.length, b.received.length];
+
+    await expect(refused(idleTab, "lobby:leave_room", "room-1")).resolves.toEqual({
+      message: "You are not in this room",
+    });
+
+    await settle();
+    expect(a.eventsSince(marks[0])).toEqual([]);
+    expect(b.eventsSince(marks[1])).toEqual([]);
+  });
+
+  it("refuses a second leave from the same socket", async () => {
+    const a = await connect();
+    await createRoom(a, "room-1");
+    await a.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
+
+    await expect(refused(a, "lobby:leave_room", "room-1")).resolves.toEqual({
+      message: "You are not in this room",
+    });
   });
 });
 

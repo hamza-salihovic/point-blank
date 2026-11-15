@@ -77,4 +77,12 @@ export class GameGateway
   ): void {
     this.gameService.joinRoom(client, data.roomId);
   }
+
+  @SubscribeMessage("lobby:leave_room")
+  handleLeaveRoom(
+    @MessageBody(new ZodValidationPipe(lobbyRoomSchema)) data: LobbyRoomPayload,
+    @ConnectedSocket() client: Socket,
+  ): void {
+    this.gameService.leaveRoom(client, data.roomId);
+  }
 }

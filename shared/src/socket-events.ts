@@ -46,6 +46,7 @@ export const chatMessageSchema = z.object({
 export const clientEvents = {
   "lobby:create_room": lobbyRoomSchema,
   "lobby:join_room": lobbyRoomSchema,
+  "lobby:leave_room": lobbyRoomSchema,
   "game:shoot": gameShootSchema,
   "chat:send": chatSendSchema,
 } as const;
@@ -53,6 +54,7 @@ export const clientEvents = {
 export const serverEvents = {
   "lobby:room_created": lobbyRoomSchema,
   "lobby:room_updated": lobbyRoomUpdatedSchema,
+  "lobby:room_left": lobbyRoomSchema,
   "lobby:error": lobbyErrorSchema,
   "game:state_update": gameStateSchema,
   "game:match_ended": gameMatchEndedSchema,
