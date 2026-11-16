@@ -48,3 +48,16 @@ export type {
   LobbyRoomUpdatedPayload,
   MatchEndReason,
 } from "./socket-events.js";
+
+export {
+	userIdSchema,
+	avatarUrlSchema,
+	minimalUserSchema,
+	publicUserSchema
+} from "./users.js"
+export type {
+	UserId,
+	AvatarUrl,
+	MinimalUser,
+	PublicUser
+} from "./users.js"

@@ -1,0 +1,193 @@
+import type { INestApplication } from "@nestjs/common";
+import request from "supertest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
+import { AUTH_COOKIE } from "../src/auth/auth-cookie";
+import { PrismaService } from "../src/prisma/prisma.service";
+import { createTestApp, resetDatabase } from "./app";
+import {
+	userIdSchema, UserId,
+	avatarUrlSchema, AvatarUrl,
+	minimalUserSchema,
+	publicUserSchema, 
+} from "@pointblank/shared"
+
+let app: INestApplication;
+let prisma: PrismaService;
+
+const USER = {
+  username: "TheLash",
+  email: "the.lash@example.com",
+  password: "correct horse battery staple",
+};
+
+function register(body: object = USER) {
+  return http().post("/api/auth/register").send(body);
+}
+
+// The raw Set-Cookie line for the session cookie
+function sessionCookie(res: request.Response): string {
+  const header = res.headers["set-cookie"] as string | string[] | undefined;
+  const cookies = Array.isArray(header) ? header : header ? [header] : [];
+  const cookie = cookies.find((c) => c.startsWith(`${AUTH_COOKIE}=`));
+  if (!cookie) {
+    throw new Error(`Response did not set ${AUTH_COOKIE}`);
+  }
+  return cookie;
+}
+
+// "name=value" to send back, as a browser would
+function cookieHeader(res: request.Response): string {
+  return sessionCookie(res).split(";")[0];
+}
+
+function http() {
+  return request(app.getHttpServer());
+}
+
+beforeAll(async () => {
+  app = await createTestApp();
+  prisma = app.get(PrismaService);
+});
+
+afterAll(async () => {
+  await app.close();
+});
+
+beforeEach(async () => {
+  await resetDatabase(app);
+});
+
+describe("Verify users api types", () => {
+	it("Verify UserId type", async () => {
+		const id: string = "00000000-0000-0000-0000-000000000000";
+
+		expect(() => userIdSchema.parse(id)).not.toThrow();
+		expect(() => userIdSchema.parse("Jacob Lash")).toThrow();
+		expect(() => userIdSchema.parse("")).toThrow();
+		expect(() => userIdSchema.parse(null)).toThrow();
+		expect(() => userIdSchema.parse(undefined)).toThrow();
+	});
+	it("Verify AvatarUrl type", async () => {
+		const url: string = "https://cdn.deadlock.wiki/thumb/Lash_Render.png/1200px-Lash_Render.png";
+
+		expect(() => avatarUrlSchema.parse(url)).not.toThrow();
+		//expect(() => avatarUrlSchema.parse("")).toThrow();
+		expect(() => avatarUrlSchema.parse(null)).not.toThrow();
+		expect(() => avatarUrlSchema.parse(undefined)).toThrow();
+
+		expect(() => avatarUrlSchema.parse("https://localhost")).not.toThrow();
+		//expect(() => avatarUrlSchema.parse("http://localhost")).toThrow();
+		//expect(() => avatarUrlSchema.parse("totally real url (source: trust me bro)")).toThrow();
+	});
+	it("Verify MinimalUser type", async () => {
+		const userId: UserId = "00000000-0000-0000-0000-000000000000";
+
+		expect(() => minimalUserSchema.parse({id: userId, username: "The Lash"})).not.toThrow();
+		expect(() => minimalUserSchema.parse({id: userId})).toThrow();
+		expect(() => minimalUserSchema.parse({username: "The Lash"})).toThrow();
+		expect(() => minimalUserSchema.parse({})).toThrow();
+
+		expect(() => minimalUserSchema.parse({id: 69, username: "The Lash"})).toThrow();
+		expect(() => minimalUserSchema.parse({id: userId, username: 2147483647})).toThrow();
+	});
+	it("Verify PublicUser type", async () => {
+		const userId: UserId = "00000000-0000-0000-0000-000000000000";
+		const avatarUrl: AvatarUrl = "https://cdn.deadlock.wiki/thumb/Lash_Render.png/1200px-Lash_Render.png";
+
+		expect(() => publicUserSchema.parse({id: userId, username: "The Lash", avatarUrl: avatarUrl})).not.toThrow();
+		expect(() => publicUserSchema.parse({id: userId, username: "The Lash"})).toThrow();
+		expect(() => publicUserSchema.parse({id: userId, avatarUrl: avatarUrl})).toThrow();
+		expect(() => publicUserSchema.parse({username: "The Lash", avatarUrl: avatarUrl})).toThrow();
+		expect(() => publicUserSchema.parse({id: userId})).toThrow();
+		expect(() => publicUserSchema.parse({username: "The Lash"})).toThrow();
+		expect(() => publicUserSchema.parse({avatarUrl: avatarUrl})).toThrow();
+		expect(() => publicUserSchema.parse({})).toThrow();
+		
+		expect(() => publicUserSchema.parse({id: 69, username: "The Lash", avatarUrl: avatarUrl})).toThrow();
+		expect(() => publicUserSchema.parse({id: userId, username: 2147483647, avatarUrl: avatarUrl})).toThrow();
+		expect(() => publicUserSchema.parse({id: userId, username: "The Lash", avatarUrl: 420})).toThrow();
+		expect(() => publicUserSchema.parse({id: userId, username: "The Lash", avatarUrl: null})).not.toThrow();
+	});
+});
+
+describe("GET /api/users", () => {
+	it("Queries all existing users", async () => {
+		//auth verification
+		await http().get("/api/users").send().expect(401);
+		const registered = await register().expect(201);
+
+		
+		//gather real user data
+		const userdata = await prisma.user.findMany({
+			select: { id: true, username: true },
+			orderBy: { username: "asc" }
+		});
+		expect(userdata).not.toBe(null);
+		expect(userdata).not.toBe(undefined);
+
+		if (userdata == null) {
+			throw new Error("Got NULL userdata, cannot continue test.")
+		}
+
+		//query API for user data
+		const query = await http().get("/api/users")
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(200);
+		const data = query.body;
+		expect(data).toEqual(userdata)
+	});
+});
+
+describe("GET /api/users/:id", () => {
+	it("Queries a known user id", async () => {
+		//auth verification
+		await http().get("/api/users/JacobLash").send().expect(401);
+		const registered = await register().expect(201);
+
+		//get a real user id
+		const userdata = await prisma.user.findFirst({
+			select: { id: true, username: true, avatarUrl: true }
+		});
+		expect(userdata).not.toBe(null);
+		expect(userdata).not.toBe(undefined);
+
+		if (userdata == null) {
+			throw new Error("Got NULL userdata, cannot continue test.")
+		}
+
+		//query that id on the API
+		const query = await http().get("/api/users/" + userdata.id)
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(200);
+		expect(query.body).toEqual(userdata);
+	});
+	it("Queries a malformatted user id", async () => {
+		//auth verification
+		await http().get("/api/users/JacobLash").send().expect(401);
+		const registered = await register().expect(201);
+
+		await http().get("/api/users/JacobLash")
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(400);
+	});
+	it("Queries an unknown user id", async () => {
+		//auth verification
+		await http().get("/api/users/00000000-0000-0000-0000-000000000000").send().expect(401);
+		const registered = await register().expect(201);
+
+		await http().get("/api/users/00000000-0000-0000-0000-000000000000")
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(404);
+	});
+});
