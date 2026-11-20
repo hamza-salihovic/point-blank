@@ -3,6 +3,7 @@ import { z } from "zod";
 export const playerSchema = z.object({
   userId: z.string().uuid(),
   hp: z.number().int().min(0),
+  roundWins: z.number().int().min(0),
 });
 
 export const shotTargetSchema = z.enum(["self", "opponent"]);
@@ -20,9 +21,14 @@ export const gameStateSchema = z.object({
   totalShells: z.number().int().nonnegative(),
   liveCount: z.number().int().nonnegative(),
   blankCount: z.number().int().nonnegative(),
+  // True when these counts come from shells just dealt: match start, a new round, or a reload
+  newLoadout: z.boolean(),
   currentTurnUserId: z.string().uuid(),
   lastAction: lastActionSchema.nullable(),
-  roundWinnerUserId: z.string().uuid().nullable(),
+  round: z.number().int().min(1),
+  roundsToWin: z.number().int().min(1), // 2 for best of 3
+  roundWinnerUserId: z.string().uuid().nullable(), // set on the state that ends a round
+  matchWinnerUserId: z.string().uuid().nullable(), // set on the state that ends the match
 });
 
 export type PlayerState = z.infer<typeof playerSchema>;

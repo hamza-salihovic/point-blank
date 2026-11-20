@@ -30,6 +30,39 @@ export const gameMatchEndedSchema = z.object({
   reason: matchEndReasonSchema,
 });
 
+// Why a game action was refused, for clients to branch on; `message` is only for display
+export const gameErrorCodeSchema = z.enum([
+  // the engine's (#18)
+  "NOT_YOUR_TURN",
+  "ROUND_ENDED",
+  "MATCH_ENDED",
+  // the gateway's (#56)
+  "ACTOR_NOT_IN_MATCH",
+  "MATCH_PAUSED", // until the player who dropped reconnects (#25)
+  "MATCH_ABORTED", // to the whole room: a server error stopped the match, and the room closed
+]);
+
+// A refused game action, sent to the sender only; nothing changed.
+// The one exception is MATCH_ABORTED.
+export const gameErrorSchema = z.object({
+  code: gameErrorCodeSchema,
+  message: z.string(),
+});
+
+// The seat's socket dropped mid-match: the match is paused until a socket of that user
+// connects again, or the other player wins by forfeit at the deadline (#25)
+export const gamePlayerDisconnectedSchema = z.object({
+  matchId: z.string().uuid(),
+  userId: z.string().uuid(),
+  deadline: z.string().datetime(),
+});
+
+// A new socket of that user took the seat back; the match goes on
+export const gamePlayerReconnectedSchema = z.object({
+  matchId: z.string().uuid(),
+  userId: z.string().uuid(),
+});
+
 export const chatSendSchema = z.object({
   recipientUserId: z.string().uuid(),
   content: z.string().trim().min(1).max(500),
@@ -58,6 +91,9 @@ export const serverEvents = {
   "lobby:error": lobbyErrorSchema,
   "game:state_update": gameStateSchema,
   "game:match_ended": gameMatchEndedSchema,
+  "game:error": gameErrorSchema,
+  "game:player_disconnected": gamePlayerDisconnectedSchema,
+  "game:player_reconnected": gamePlayerReconnectedSchema,
   "chat:message": chatMessageSchema,
 } as const;
 
@@ -70,5 +106,9 @@ export type LobbyErrorPayload = z.infer<typeof lobbyErrorSchema>;
 export type GameShootPayload = z.infer<typeof gameShootSchema>;
 export type MatchEndReason = z.infer<typeof matchEndReasonSchema>;
 export type GameMatchEndedPayload = z.infer<typeof gameMatchEndedSchema>;
+export type GameErrorCode = z.infer<typeof gameErrorCodeSchema>;
+export type GameErrorPayload = z.infer<typeof gameErrorSchema>;
+export type GamePlayerDisconnectedPayload = z.infer<typeof gamePlayerDisconnectedSchema>;
+export type GamePlayerReconnectedPayload = z.infer<typeof gamePlayerReconnectedSchema>;
 export type ChatSendPayload = z.infer<typeof chatSendSchema>;
 export type ChatMessagePayload = z.infer<typeof chatMessageSchema>;

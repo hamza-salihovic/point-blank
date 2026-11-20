@@ -10,7 +10,12 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from "@nestjs/websockets";
-import { lobbyRoomSchema, type LobbyRoomPayload } from "@pointblank/shared";
+import {
+  gameShootSchema,
+  lobbyRoomSchema,
+  type GameShootPayload,
+  type LobbyRoomPayload,
+} from "@pointblank/shared";
 import { parseCookie } from "cookie";
 import { Server, Socket } from "socket.io";
 import { AUTH_COOKIE } from "../auth/auth-cookie";
@@ -55,6 +60,7 @@ export class GameGateway
     this.logger.log(
       `Client connected: ${client.id} (player ${getPlayerId(client)})`,
     );
+    this.gameService.handleConnection(client);
   }
 
   handleDisconnect(client: Socket): void {
@@ -84,5 +90,13 @@ export class GameGateway
     @ConnectedSocket() client: Socket,
   ): void {
     this.gameService.leaveRoom(client, data.roomId);
+  }
+
+  @SubscribeMessage("game:shoot")
+  handleShoot(
+    @MessageBody(new ZodValidationPipe(gameShootSchema)) data: GameShootPayload,
+    @ConnectedSocket() client: Socket,
+  ): void {
+    this.gameService.shoot(client, data);
   }
 }

@@ -136,7 +136,7 @@ ft_transcendence/
 | **Testing** | Vitest + Supertest | In the repo | Unit tests, Socket.IO gateway tests with real clients, and e2e tests against a real Postgres test database. |
 | **HTTPS** | Caddy | In the repo | Terminates TLS on `https://localhost` and proxies `/api` and `/socket.io` to Nest. |
 | **3D Graphics** | Three.js (`@react-three/fiber`) | Not started | Low-poly tabletop and PS1 shaders. |
-| **Real-Time** | Socket.io | In progress | `GameGateway` with lobby rooms; a full room starts a match (`game:state_update`, stub engine until #18) and leaving mid-match is a forfeit (`game:match_ended`) (#19). Only logged-in users connect: the handshake checks the session cookie (#41). Event names and payloads are defined in `shared/`. |
+| **Real-Time** | Socket.io | In progress | `GameGateway` with lobby rooms; a full room starts a match (`game:state_update`, stub engine until #18) and leaving mid-match is a forfeit (`game:match_ended`) (#19). `game:shoot` plays a best of 3 to the end, with a short break between rounds (#56). Only logged-in users connect: the handshake checks the session cookie (#41). Event names and payloads are defined in `shared/`. |
 
 ---
 
@@ -161,7 +161,7 @@ v1 lives in `backend/prisma/schema.prisma`. `docker compose up` applies `backend
 | Core Game Logic Prototype | ⏳ Planned | Not assigned | Hidden shell order, public counts, HP damage, self/opponent targeting (see wiki). |
 | Authentication & Users | 🚧 In progress | hasaliho | Backend sign up, login (bcrypt), logout, and `/me` with an HttpOnly JWT cookie are done (#21). Sockets authenticate with the same cookie (#41). Login UI (#29), profiles and avatars (#30) are next. |
 | 3D Tabletop UI | ⏳ Planned | Not assigned | Three.js scene and PS1 post-processing shaders. |
-| Multiplayer & WebSockets | 🚧 In progress | hasaliho | Lobby rooms, match start when a room fills, forfeit and room close on leave (#19). Players are their session's user, with one seat per user across tabs (#41). Next: `game:shoot` with the engine (#18), reconnect grace period (#25), matchmaking (#24). |
+| Multiplayer & WebSockets | 🚧 In progress | hasaliho | Lobby rooms, match start when a room fills, forfeit and room close on leave (#19); `game:shoot` through a match to the end (#56); a lost connection gets 30 s to come back (#25). Players are their session's user, with one seat per user across tabs (#41). Next: the real engine (#18), matchmaking (#24). |
 | AI Opponent | ⏳ Planned | Not assigned | Single-player AI opponent logic. |
 | Chat & Friends System | ⏳ Planned | Not assigned | Direct messaging, friend list, and online status. |
 | Privacy Policy & ToS | ⏳ Planned | Not assigned | Mandatory accessible legal pages. |
