@@ -136,7 +136,7 @@ ft_transcendence/
 | **Testing** | Vitest + Supertest | In the repo | Unit tests, Socket.IO gateway tests with real clients, and e2e tests against a real Postgres test database. |
 | **HTTPS** | Caddy | In the repo | Terminates TLS on `https://localhost` and proxies `/api` and `/socket.io` to Nest. |
 | **3D Graphics** | Three.js (`@react-three/fiber`) | Not started | Low-poly tabletop and PS1 shaders. |
-| **Real-Time** | Socket.io | In progress | `GameGateway` with lobby rooms; a full room starts a match (`game:state_update`, stub engine until #18) and leaving mid-match is a forfeit (`game:match_ended`) (#19). `game:shoot` plays a best of 3 to the end, with a short break between rounds (#56). Only logged-in users connect: the handshake checks the session cookie (#41). Event names and payloads are defined in `shared/`. |
+| **Real-Time** | Socket.io | In progress | `GameGateway` with lobby rooms; a full room starts a match on the real `GameEngine` (#18) using ordered `game:updates` batches and `game:snapshot` on reconnect, and leaving mid-match forfeits via a `match_end` update (#19). `game:shoot` plays a best of 3 with immediate round progression and alternating round openers (#56). Only logged-in users connect: the handshake checks the session cookie (#41). Event names and payloads are defined in `shared/`. |
 
 ---
 

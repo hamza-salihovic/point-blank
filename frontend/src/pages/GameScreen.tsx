@@ -1,6 +1,13 @@
 import type { ShotTarget } from "@pointblank/shared";
 import { GameRoom } from "./GameRoom";
-import { fakeMatchResult, fakeGameState, fakeUsernames, PLAYER_ID } from "../components/fakeGameState";
+import {
+	fakeMatchResult,
+	fakeGameState,
+	fakeLastShot,
+	fakeRoundWinnerId,
+	fakeUsernames,
+	PLAYER_ID
+} from "../components/fakeGameState";
 
 export function GameScreen()
 {
@@ -18,6 +25,8 @@ export function GameScreen()
 		<main className={"min-h-screen bg-zinc-950 text-zinc-100"}>
 		<GameRoom
 			state={fakeGameState}
+			lastShot={fakeLastShot}
+			roundWinnerId={fakeRoundWinnerId}
 			matchEnded={fakeMatchResult}
 			playerId={PLAYER_ID}
 			usernames={fakeUsernames}
@@ -25,5 +34,5 @@ export function GameScreen()
 			backToLobby={backToLobby}
 		/>
 		</main>
-	);
+	);	
 }

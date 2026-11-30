@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { gameStateSchema, shotTargetSchema } from "./game-state.js";
+import {
+  gameUpdateSchema,
+  matchSnapshotSchema,
+  shotTargetSchema,
+} from "./game-state.js";
 
 export const roomIdSchema = z.string().trim().min(1).max(20);
 
@@ -22,28 +26,33 @@ export const gameShootSchema = z.object({
   target: shotTargetSchema,
 });
 
-export const matchEndReasonSchema = z.enum(["completed", "forfeit"]);
+// Ordered public updates emitted by the game engine, broadcast to both players
+export const gameUpdatesSchema = z
+  .object({
+    matchId: z.string().uuid(),
+    updates: z.array(gameUpdateSchema).min(1).readonly(),
+  })
+  .readonly();
 
-export const gameMatchEndedSchema = z.object({
-  matchId: z.string().uuid(),
-  winnerUserId: z.string().uuid(),
-  reason: matchEndReasonSchema,
-});
+// Public match state built on demand for a connecting or reconnecting client
+export const gameSnapshotSchema = z
+  .object({
+    matchId: z.string().uuid(),
+    snapshot: matchSnapshotSchema,
+  })
+  .readonly();
 
 // Why a game action was refused, for clients to branch on; `message` is only for display
 export const gameErrorCodeSchema = z.enum([
   // the engine's (#18)
   "NOT_YOUR_TURN",
-  "ROUND_ENDED",
   "MATCH_ENDED",
   // the gateway's (#56)
   "ACTOR_NOT_IN_MATCH",
   "MATCH_PAUSED", // until the player who dropped reconnects (#25)
-  "MATCH_ABORTED", // to the whole room: a server error stopped the match, and the room closed
 ]);
 
-// A refused game action, sent to the sender only; nothing changed.
-// The one exception is MATCH_ABORTED.
+// A refused game action, sent strictly to the sender only with no exceptions; nothing changed.
 export const gameErrorSchema = z.object({
   code: gameErrorCodeSchema,
   message: z.string(),
@@ -89,8 +98,8 @@ export const serverEvents = {
   "lobby:room_updated": lobbyRoomUpdatedSchema,
   "lobby:room_left": lobbyRoomSchema,
   "lobby:error": lobbyErrorSchema,
-  "game:state_update": gameStateSchema,
-  "game:match_ended": gameMatchEndedSchema,
+  "game:updates": gameUpdatesSchema,
+  "game:snapshot": gameSnapshotSchema,
   "game:error": gameErrorSchema,
   "game:player_disconnected": gamePlayerDisconnectedSchema,
   "game:player_reconnected": gamePlayerReconnectedSchema,
@@ -104,8 +113,8 @@ export type LobbyRoomPayload = z.infer<typeof lobbyRoomSchema>;
 export type LobbyRoomUpdatedPayload = z.infer<typeof lobbyRoomUpdatedSchema>;
 export type LobbyErrorPayload = z.infer<typeof lobbyErrorSchema>;
 export type GameShootPayload = z.infer<typeof gameShootSchema>;
-export type MatchEndReason = z.infer<typeof matchEndReasonSchema>;
-export type GameMatchEndedPayload = z.infer<typeof gameMatchEndedSchema>;
+export type GameUpdatesPayload = z.infer<typeof gameUpdatesSchema>;
+export type GameSnapshotPayload = z.infer<typeof gameSnapshotSchema>;
 export type GameErrorCode = z.infer<typeof gameErrorCodeSchema>;
 export type GameErrorPayload = z.infer<typeof gameErrorSchema>;
 export type GamePlayerDisconnectedPayload = z.infer<typeof gamePlayerDisconnectedSchema>;

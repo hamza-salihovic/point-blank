@@ -1,30 +1,44 @@
-import type { GameMatchEndedPayload } from "@pointblank/shared";
+import type { MatchResult as MatchResultData } from "@pointblank/shared";
 
 type MatchResultProps =
 {
-    result: GameMatchEndedPayload;
+    matchId: string;
+    result: MatchResultData;
     playerId: string;
     usernames: Record<string, string>;
     backToLobby: () => void;
 }
 
 
-export function MatchResult ({result, playerId, usernames, backToLobby} : MatchResultProps)
+export function MatchResult ({matchId, result, playerId, usernames, backToLobby} : MatchResultProps)
 {
-    const hasWon = result.winnerUserId === playerId;
-    const winnerName = usernames[result.winnerUserId] ?? (hasWon ? "You" : "Your opponent");
     let     resultText = "";
     let     endText = "";
-    if (result.reason === "forfeit")
-        endText = winnerName === "You" ? "You have won the game by forfeit!" : `${winnerName} has won the game by forfeit!`;
+    let     bgClass = "bg-red-900 motion-safe:animate-defeat";
+    if (result.kind === "terminated")
+    {
+        resultText = "TERMINATED";
+        endText = "The match was terminated due to a server error.";
+        bgClass = "bg-zinc-900";
+    }
     else
-        endText = winnerName === "You" ? "You have won the game!" : `${winnerName} has won the game!`;
-    if (hasWon)
-        resultText = "VICTORY";
-    else
-        resultText = "DEFEAT";
+    {
+        const hasWon = result.winnerId === playerId;
+        const winnerName = usernames[result.winnerId] ?? (hasWon ? "You" : "Your opponent");
+        if (result.kind === "forfeit")
+            endText = winnerName === "You" ? "You have won the game by forfeit!" : `${winnerName} has won the game by forfeit!`;
+        else
+            endText = winnerName === "You" ? "You have won the game!" : `${winnerName} has won the game!`;
+        if (hasWon)
+        {
+            resultText = "VICTORY";
+            bgClass = "bg-green-900 motion-safe:animate-victory";
+        }
+        else
+            resultText = "DEFEAT";
+    }
     return (
-        <div className={`flex min-h-dvh flex-col items-center justify-between gap-6 p-4 text-center ${hasWon ? "bg-green-900 motion-safe:animate-victory" : "bg-red-900 motion-safe:animate-defeat"}`}>
+        <div className={`flex min-h-dvh flex-col items-center justify-between gap-6 p-4 text-center ${bgClass}`}>
                 <p className="text-4xl sm:text-6xl font-black font-mono tracking-widest mt-8 sm:mt-60 text-shadow-lg text-shadow-black/70">
                     {resultText}
                 </p>
@@ -33,7 +47,7 @@ export function MatchResult ({result, playerId, usernames, backToLobby} : MatchR
                     onClick={backToLobby}>Lobby
                 </button>
                 <p className="text-xs opacity-50">
-                    Match ID: {result.matchId}
+                    Match ID: {matchId}
                 </p>
         </div>
     );

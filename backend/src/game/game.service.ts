@@ -1,28 +1,40 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
 import {
   gameErrorSchema,
-  gameMatchEndedSchema,
   gamePlayerDisconnectedSchema,
   gamePlayerReconnectedSchema,
-  gameStateSchema,
+  gameSnapshotSchema,
+  gameUpdatesSchema,
   type GameErrorCode,
   type GameErrorPayload,
-  type GameMatchEndedPayload,
   type GamePlayerDisconnectedPayload,
   type GamePlayerReconnectedPayload,
   type GameShootPayload,
-  type GameState,
+  type GameSnapshotPayload,
+  type GameUpdatesPayload,
   type LobbyErrorPayload,
   type LobbyRoomPayload,
   type LobbyRoomUpdatedPayload,
 } from "@pointblank/shared";
+import { randomUUID } from "node:crypto";
 import { Server, Socket } from "socket.io";
-import { GameRuleError, MATCH_ENGINE, type MatchEngine, type RunningMatch } from "./match-engine";
+import { GameEngine, type ActionError, type Roster } from "./engine";
+import { DEALER_FACTORY, type DealerFactory } from "./game.tokens";
 import { getPlayerId } from "./player-id";
 import { RECONNECT_GRACE_MS } from "./reconnect-grace";
-import { ROUND_BREAK_MS } from "./round-break";
 
 const MAX_PLAYERS_PER_ROOM = 2;
+
+const ACTION_ERROR_MAP: Readonly<Record<ActionError, { code: GameErrorCode; message: string }>> = {
+  not_your_turn: { code: "NOT_YOUR_TURN", message: "Not your turn" },
+  not_in_match: { code: "ACTOR_NOT_IN_MATCH", message: "You are not in this match" },
+  match_over: { code: "MATCH_ENDED", message: "The match is over" },
+};
+
+type ActiveMatch = {
+  matchId: string;
+  engine: GameEngine;
+};
 
 // Socket.IO room for a lobby room. Every socket also sits in a private Socket.IO room named
 // after its id; ids never contain ":", so a player-chosen roomId can't address another socket.
@@ -34,36 +46,29 @@ function channel(roomId: string): string {
 export class GameService implements OnModuleDestroy {
   private readonly logger = new Logger(GameService.name);
   private server!: Server;
-  // roomId → seats in join order, each player id → the socket holding the seat.
+  // roomId -> seats in join order, each player id -> the socket holding the seat.
   // A user's other tabs share the player id but hold no seat.
   private rooms = new Map<string, Map<string, string>>();
-  private matches = new Map<string, GameState>(); // roomId → running match, as last published
-  // roomId → the engine's object for that match, hidden state included; dropping it ends the match
-  private engineMatches = new Map<string, RunningMatch>();
-  private roundBreaks = new Map<string, NodeJS.Timeout>(); // roomId → pending next round
-  // userId → the paused match's room and its deadline, while that seat's socket is gone.
+  // roomId -> the match id and engine instance (hidden state included); dropping it ends the match.
+  private matches = new Map<string, ActiveMatch>();
+  // userId -> the paused match's room and its deadline, while that seat's socket is gone.
   // A user holds at most one seat, so this is also how a new socket finds its match.
   private awaitingReconnect = new Map<
     string,
     { roomId: string; timer: NodeJS.Timeout; announcement: GamePlayerDisconnectedPayload }
   >();
-  // userId → the latest socket of that user that connected while the user held a seat. If the
+  // userId -> the latest socket of that user that connected while the user held a seat. If the
   // seat's socket drops mid-match, this one takes over: the client may have reconnected
   // before the server noticed the old connection was dead. An entry lives only while its
   // user holds the seat and that socket is connected; losing either removes it.
   private standIns = new Map<string, string>();
 
   constructor(
-    @Inject(MATCH_ENGINE) private readonly engine: MatchEngine,
-    @Inject(ROUND_BREAK_MS) private readonly roundBreakMs: number,
+    @Inject(DEALER_FACTORY) private readonly dealerFactory: DealerFactory,
     @Inject(RECONNECT_GRACE_MS) private readonly reconnectGraceMs: number,
   ) {}
 
   onModuleDestroy(): void {
-    for (const timer of this.roundBreaks.values()) {
-      clearTimeout(timer);
-    }
-    this.roundBreaks.clear();
     for (const { timer } of this.awaitingReconnect.values()) {
       clearTimeout(timer);
     }
@@ -125,7 +130,7 @@ export class GameService implements OnModuleDestroy {
     }
 
     // Leave the channel first: the socket is still connected, unlike on a disconnect,
-    // and must not hear the room_updated or match_ended that vacating the seat sends
+    // and must not hear the room_updated or match_end that vacating the seat sends
     client.leave(channel(roomId));
     this.vacateSeat(roomId, getPlayerId(client));
 
@@ -136,9 +141,8 @@ export class GameService implements OnModuleDestroy {
   // Only the socket holding a seat in the match's room may shoot; the engine decides the rest
   shoot(client: Socket, { matchId, target }: GameShootPayload): void {
     const roomId = this.seatOf(client);
-    const match = roomId ? this.matches.get(roomId) : undefined;
-    const engineMatch = roomId ? this.engineMatches.get(roomId) : undefined;
-    if (!roomId || !engineMatch || match?.matchId !== matchId) {
+    const active = roomId ? this.matches.get(roomId) : undefined;
+    if (!roomId || !active || active.matchId !== matchId) {
       this.emitGameError(client, "ACTOR_NOT_IN_MATCH", "You are not in this match");
       return;
     }
@@ -151,28 +155,30 @@ export class GameService implements OnModuleDestroy {
       return;
     }
 
-    let state: GameState;
+    let payload: GameUpdatesPayload;
+    let ended: boolean;
     try {
-      state = engineMatch.shoot(getPlayerId(client), target);
-    } catch (error) {
-      if (error instanceof GameRuleError) {
-        this.emitGameError(client, error.code, error.message);
+      const result = active.engine.shoot(getPlayerId(client), target);
+      if (!result.ok) {
+        const refusal = ACTION_ERROR_MAP[result.error];
+        this.emitGameError(client, refusal.code, refusal.message);
         return;
       }
-      throw error;
-    }
-    this.publishState(roomId, state);
 
-    // The engine names the winners; the gateway only acts on them
-    if (state.matchWinnerUserId) {
-      this.announceMatchEnd(roomId, {
+      payload = gameUpdatesSchema.parse({
         matchId,
-        winnerUserId: state.matchWinnerUserId,
-        reason: "completed",
-      });
+        updates: result.updates,
+      } satisfies GameUpdatesPayload);
+      ended = result.updates.at(-1)?.type === "match_end";
+    } catch (error) {
+      this.logger.error(`Match ${matchId} in room ${roomId}: shot failed`, error);
+      this.abortActiveMatch(roomId, active);
+      return;
+    }
+
+    this.server.to(channel(roomId)).emit("game:updates", payload);
+    if (ended) {
       this.closeRoom(roomId);
-    } else if (state.roundWinnerUserId) {
-      this.scheduleNextRound(roomId, matchId, engineMatch);
     }
   }
 
@@ -181,11 +187,19 @@ export class GameService implements OnModuleDestroy {
   handleConnection(client: Socket): void {
     const playerId = getPlayerId(client);
     const awaiting = this.awaitingReconnect.get(playerId);
-    const match = awaiting && this.matches.get(awaiting.roomId);
-    if (awaiting && match) {
+    const active = awaiting && this.matches.get(awaiting.roomId);
+    if (awaiting && active) {
       clearTimeout(awaiting.timer);
       this.awaitingReconnect.delete(playerId);
-      this.resumeSeat(client, awaiting.roomId, match);
+      try {
+        this.resumeSeat(client, awaiting.roomId, active);
+      } catch (error) {
+        this.logger.error(
+          `Room ${awaiting.roomId}: reconnect handling for ${playerId} failed`,
+          error,
+        );
+        this.abortActiveMatch(awaiting.roomId, active);
+      }
     } else if (this.hasSeat(playerId)) {
       this.standIns.set(playerId, client.id);
     }
@@ -202,12 +216,17 @@ export class GameService implements OnModuleDestroy {
     if (!roomId) {
       return;
     }
-    const match = this.matches.get(roomId);
+    const active = this.matches.get(roomId);
     const standIn = this.server.sockets.sockets.get(this.standIns.get(playerId) ?? "");
-    if (match && standIn?.connected) {
-      this.resumeSeat(standIn, roomId, match);
-    } else if (match) {
-      this.startGracePeriod(roomId, playerId);
+    if (active && standIn?.connected) {
+      try {
+        this.resumeSeat(standIn, roomId, active);
+      } catch (error) {
+        this.logger.error(`Room ${roomId}: stand-in resume for ${playerId} failed`, error);
+        this.abortActiveMatch(roomId, active);
+      }
+    } else if (active) {
+      this.startGracePeriod(roomId, playerId, active.matchId);
     } else {
       this.vacateSeat(roomId, playerId);
     }
@@ -225,14 +244,18 @@ export class GameService implements OnModuleDestroy {
     return undefined;
   }
 
-  // Seats `client` for its user in roomId's running match: it gets the match as it is now and
+  // Seats `client` for its user in roomId's running match: it gets a snapshot of the match and
   // who else is away, and the room hears that the match goes on
-  private resumeSeat(client: Socket, roomId: string, match: GameState): void {
+  private resumeSeat(client: Socket, roomId: string, active: ActiveMatch): void {
     const playerId = getPlayerId(client);
     this.rooms.get(roomId)?.set(playerId, client.id);
     this.standIns.delete(playerId);
     client.join(channel(roomId));
-    client.emit("game:state_update", match);
+    const snapshotPayload = gameSnapshotSchema.parse({
+      matchId: active.matchId,
+      snapshot: active.engine.snapshot(),
+    } satisfies GameSnapshotPayload);
+    client.emit("game:snapshot", snapshotPayload);
     // A socket that is new to the room missed who else is away, and until when
     for (const other of this.awaitingReconnect.values()) {
       if (other.roomId === roomId) {
@@ -240,14 +263,19 @@ export class GameService implements OnModuleDestroy {
       }
     }
 
-    const payload: GamePlayerReconnectedPayload = { matchId: match.matchId, userId: playerId };
+    const payload: GamePlayerReconnectedPayload = { matchId: active.matchId, userId: playerId };
     this.server
       .to(channel(roomId))
       .emit("game:player_reconnected", gamePlayerReconnectedSchema.parse(payload));
     this.logger.log(`Room ${roomId}: ${playerId} is back on socket ${client.id}`);
   }
 
-  private startGracePeriod(roomId: string, playerId: string): void {
+  private startGracePeriod(roomId: string, playerId: string, matchId: string): void {
+    const announcement = gamePlayerDisconnectedSchema.parse({
+      matchId,
+      userId: playerId,
+      deadline: new Date(Date.now() + this.reconnectGraceMs).toISOString(),
+    } satisfies GamePlayerDisconnectedPayload);
     const timer = setTimeout(() => {
       this.awaitingReconnect.delete(playerId);
       // No Nest handler around a timer, so nothing may be thrown out of it
@@ -257,11 +285,6 @@ export class GameService implements OnModuleDestroy {
         this.logger.error(`Room ${roomId}: forfeit of ${playerId} failed`, error);
       }
     }, this.reconnectGraceMs);
-    const announcement = gamePlayerDisconnectedSchema.parse({
-      matchId: this.matches.get(roomId)!.matchId,
-      userId: playerId,
-      deadline: new Date(Date.now() + this.reconnectGraceMs).toISOString(),
-    } satisfies GamePlayerDisconnectedPayload);
     this.awaitingReconnect.set(playerId, { roomId, timer, announcement });
     this.server.to(channel(roomId)).emit("game:player_disconnected", announcement);
     this.logger.log(`Room ${roomId}: waiting for ${playerId} to reconnect`);
@@ -323,74 +346,108 @@ export class GameService implements OnModuleDestroy {
   }
 
   private startMatch(roomId: string, players: Map<string, string>): void {
-    const match = this.engine.createMatch(Array.from(players.keys()) as [string, string]);
-    this.engineMatches.set(roomId, match);
-    this.logger.log(`Match ${match.state.matchId} started in room ${roomId}`);
-    this.publishState(roomId, match.state);
-  }
-
-  private publishState(roomId: string, state: GameState): void {
-    // Parsed on the way out: whatever the engine keeps beyond the public contract
-    // (the hidden shell order) is stripped, and a malformed state is never sent
-    const publicState = gameStateSchema.parse(state);
-    this.matches.set(roomId, publicState);
-    this.server.to(channel(roomId)).emit("game:state_update", publicState);
-  }
-
-  // The break gives the clients time to show who won the round
-  private scheduleNextRound(roomId: string, matchId: string, engineMatch: RunningMatch): void {
-    const timer = setTimeout(() => {
-      this.roundBreaks.delete(roomId);
-      // No Nest handler around a timer: an engine error here would crash the server,
-      // so the match stops and the room closes instead
+    const matchId = randomUUID();
+    try {
+      const [first, second] = players.keys();
+      if (!first || !second) {
+        throw new Error(`Room ${roomId} does not have ${MAX_PLAYERS_PER_ROOM} seated players`);
+      }
+      const roster: Roster = [first, second];
+      const { engine, updates } = GameEngine.start(roster, undefined, this.dealerFactory());
+      const payload = gameUpdatesSchema.parse({
+        matchId,
+        updates,
+      } satisfies GameUpdatesPayload);
+      this.matches.set(roomId, { matchId, engine });
+      this.logger.log(
+        engine.seed === null
+          ? `Match ${matchId} started in room ${roomId}`
+          : `Match ${matchId} started in room ${roomId} (seed ${engine.seed})`,
+      );
+      this.server.to(channel(roomId)).emit("game:updates", payload);
+    } catch (error) {
+      this.logger.error(`Failed to start match ${matchId} in room ${roomId}`, error);
       try {
-        this.publishState(roomId, engineMatch.startNextRound());
-      } catch (error) {
-        this.logger.error(`Match ${matchId} in room ${roomId}: next round failed`, error);
-        this.emitGameError(
-          this.server.to(channel(roomId)),
-          "MATCH_ABORTED",
-          "The match was stopped by a server error",
-        );
+        const errorPayload: LobbyErrorPayload = { message: "Failed to start match" };
+        this.server.to(channel(roomId)).emit("lobby:error", errorPayload);
+      } catch (emitError) {
+        this.logger.error(`Room ${roomId}: failed to emit start failure`, emitError);
+      } finally {
         this.closeRoom(roomId);
       }
-    }, this.roundBreakMs);
-    this.roundBreaks.set(roomId, timer);
+    }
+  }
+
+  // Terminates a running match after an unexpected server error, notifies any connected sockets
+  // in the room with a validated terminal update, and always closes the room.
+  private abortActiveMatch(roomId: string, active: ActiveMatch): void {
+    try {
+      let updates: GameUpdatesPayload["updates"] = [
+        { type: "match_end", result: { kind: "terminated", reason: "server_error" } },
+      ];
+      try {
+        if (active.engine.snapshot().status === "running") {
+          updates = active.engine.terminate("server_error");
+        }
+      } catch (terminateError) {
+        this.logger.error(
+          `Match ${active.matchId} in room ${roomId}: engine terminate failed`,
+          terminateError,
+        );
+      }
+      const payload = gameUpdatesSchema.parse({
+        matchId: active.matchId,
+        updates,
+      } satisfies GameUpdatesPayload);
+      this.server.to(channel(roomId)).emit("game:updates", payload);
+    } catch (emitError) {
+      this.logger.error(
+        `Match ${active.matchId} in room ${roomId}: failed to emit termination`,
+        emitError,
+      );
+    } finally {
+      this.closeRoom(roomId);
+    }
   }
 
   // A player left mid-match: the other player wins by forfeit.
   private forfeitMatch(roomId: string, leaverId: string): void {
-    const match = this.matches.get(roomId);
-    if (!match) {
+    const active = this.matches.get(roomId);
+    if (!active) {
       return;
     }
 
-    const winner = match.players.find((p) => p.userId !== leaverId);
-    if (winner) {
-      this.announceMatchEnd(roomId, {
-        matchId: match.matchId,
-        winnerUserId: winner.userId,
-        reason: "forfeit",
-      });
+    let payload: GameUpdatesPayload | undefined;
+    try {
+      if (active.engine.snapshot().status === "running") {
+        const updates = active.engine.forfeit(leaverId);
+        payload = gameUpdatesSchema.parse({
+          matchId: active.matchId,
+          updates,
+        } satisfies GameUpdatesPayload);
+      }
+    } catch (error) {
+      this.logger.error(
+        `Match ${active.matchId} in room ${roomId}: forfeit of ${leaverId} failed`,
+        error,
+      );
+      this.abortActiveMatch(roomId, active);
+      return;
     }
-    this.closeRoom(roomId);
-  }
 
-  private announceMatchEnd(roomId: string, payload: GameMatchEndedPayload): void {
-    this.server
-      .to(channel(roomId))
-      .emit("game:match_ended", gameMatchEndedSchema.parse(payload));
-    this.logger.log(
-      `Match ${payload.matchId} in room ${roomId}: ${payload.winnerUserId} wins (${payload.reason})`,
-    );
+    try {
+      if (payload) {
+        this.server.to(channel(roomId)).emit("game:updates", payload);
+        this.logger.log(`Match ${active.matchId} in room ${roomId}: ${leaverId} forfeited`);
+      }
+    } finally {
+      this.closeRoom(roomId);
+    }
   }
 
   // A finished match closes its room: everyone left in it is unseated and may create or join another.
   private closeRoom(roomId: string): void {
-    // A next round still pending (forfeit during the break) must never start,
-    // and no grace period of this room may forfeit anything later
-    clearTimeout(this.roundBreaks.get(roomId));
-    this.roundBreaks.delete(roomId);
+    // No grace period of this room may forfeit anything later
     for (const [playerId, awaiting] of this.awaitingReconnect) {
       if (awaiting.roomId === roomId) {
         clearTimeout(awaiting.timer);
@@ -404,7 +461,6 @@ export class GameService implements OnModuleDestroy {
     this.server.in(channel(roomId)).socketsLeave(channel(roomId));
     this.rooms.delete(roomId);
     this.matches.delete(roomId);
-    this.engineMatches.delete(roomId);
     this.logger.log(`Room ${roomId} closed`);
   }
 
@@ -416,7 +472,6 @@ export class GameService implements OnModuleDestroy {
     this.server.to(channel(roomId)).emit("lobby:room_updated", payload);
   }
 
-  // `to` is the sender, except when a whole room's match stops (scheduleNextRound)
   private emitGameError(to: Pick<Socket, "emit">, code: GameErrorCode, message: string): void {
     const payload: GameErrorPayload = { code, message };
     to.emit("game:error", gameErrorSchema.parse(payload));
