@@ -14,7 +14,7 @@ export const emailSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .email("Invalid email address")
+  .check(z.email("Invalid email address"))
   .max(254);
 
 // Never trimmed: the hash compares exact bytes
@@ -37,7 +37,7 @@ export const loginSchema = z.object({
 
 // What the client gets back from register, login and /api/auth/me (never the password hash)
 export const authUserSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   username: z.string(),
   email: z.string(),
 });

@@ -1118,6 +1118,11 @@ describe("game:shoot", () => {
     ["no payload", undefined],
     ["no matchId", { target: "self" }],
     ["a matchId that isn't a uuid", { matchId: "room-1", target: "self" }],
+    // UUID-shaped, but the variant digit is 7: z.uuid() checks it, z.guid() would not
+    [
+      "a matchId that isn't an RFC 9562 uuid",
+      { matchId: "12345678-1234-4234-7234-123456789abc", target: "self" },
+    ],
     ["an unknown target", { matchId: randomUUID(), target: "ceiling" }],
   ])("answers %s with an exception and changes nothing", async (_case, payload) => {
     const { a, b } = await startMatch();

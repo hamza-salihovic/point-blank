@@ -23,18 +23,16 @@ export const rosterSchema = z.tuple([userIdSchema, userIdSchema]).readonly();
 
 /** One non-negative integer per player, keyed by player ID. */
 export const perPlayerIntSchema = z
-  .record(userIdSchema, z.number().int().nonnegative())
+  .record(userIdSchema, z.int().nonnegative())
   .readonly();
 
 const shellCountShape = {
-  live: z.number().int().nonnegative(),
-  blank: z.number().int().nonnegative(),
-} satisfies Record<Shell, z.ZodTypeAny>;
+  live: z.int().nonnegative(),
+  blank: z.int().nonnegative(),
+} satisfies Record<Shell, z.ZodType>;
 
 /** Odd positive integer round count for best-of-N matches (e.g. 3 = first to 2). */
-export const maxRoundsSchema = z
-  .number()
-  .int()
+export const maxRoundsSchema = z.int()
   .min(1)
   .refine((n) => n % 2 === 1, "maxRounds must be odd");
 
@@ -88,7 +86,7 @@ export const matchStartSchema = z.object({
 /** A new round begins, and every player's HP is reset. */
 export const roundStartSchema = z.object({
   type: z.literal("round_start"),
-  round: z.number().int().min(1),
+  round: z.int().min(1),
   hp: perPlayerIntSchema,
 });
 
@@ -114,7 +112,7 @@ export const shotOutcomeSchema = z.object({
   shooterId: userIdSchema,
   targetId: userIdSchema,
   shell: shellSchema,
-  targetHp: z.number().int().nonnegative(),
+  targetHp: z.int().nonnegative(),
 });
 
 /** A round ended, and its winner gains one round win. */
@@ -150,8 +148,8 @@ export const runningMatchSnapshotSchema = z.object({
   status: z.literal("running"),
   players: rosterSchema,
   maxRounds: maxRoundsSchema,
-  startingHp: z.number().int().min(1),
-  round: z.number().int().min(1),
+  startingHp: z.int().min(1),
+  round: z.int().min(1),
   roundWins: perPlayerIntSchema,
   hp: perPlayerIntSchema,
   turnId: userIdSchema,

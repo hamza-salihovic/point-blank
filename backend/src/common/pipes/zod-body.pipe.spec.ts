@@ -9,7 +9,7 @@ describe("ZodBodyPipe", () => {
   it("returns the parsed body, with the schema's transforms applied", () => {
     const body = pipe.transform({
       username: "  Point_Blank ",
-      email: "Player@Example.COM",
+      email: " Player@Example.COM ",
       password: " keep my spaces ",
     });
 
