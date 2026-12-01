@@ -22,14 +22,14 @@ export const lobbyErrorSchema = z.object({
 
 // Client events carry no user id: the server takes it from the authenticated socket (#41)
 export const gameShootSchema = z.object({
-  matchId: z.string().uuid(),
+  matchId: z.uuid(),
   target: shotTargetSchema,
 });
 
 // Ordered public updates emitted by the game engine, broadcast to both players
 export const gameUpdatesSchema = z
   .object({
-    matchId: z.string().uuid(),
+    matchId: z.uuid(),
     updates: z.array(gameUpdateSchema).min(1).readonly(),
   })
   .readonly();
@@ -37,7 +37,7 @@ export const gameUpdatesSchema = z
 // Public match state built on demand for a connecting or reconnecting client
 export const gameSnapshotSchema = z
   .object({
-    matchId: z.string().uuid(),
+    matchId: z.uuid(),
     snapshot: matchSnapshotSchema,
   })
   .readonly();
@@ -61,28 +61,28 @@ export const gameErrorSchema = z.object({
 // The seat's socket dropped mid-match: the match is paused until a socket of that user
 // connects again, or the other player wins by forfeit at the deadline (#25)
 export const gamePlayerDisconnectedSchema = z.object({
-  matchId: z.string().uuid(),
-  userId: z.string().uuid(),
-  deadline: z.string().datetime(),
+  matchId: z.uuid(),
+  userId: z.uuid(),
+  deadline: z.iso.datetime(),
 });
 
 // A new socket of that user took the seat back; the match goes on
 export const gamePlayerReconnectedSchema = z.object({
-  matchId: z.string().uuid(),
-  userId: z.string().uuid(),
+  matchId: z.uuid(),
+  userId: z.uuid(),
 });
 
 export const chatSendSchema = z.object({
-  recipientUserId: z.string().uuid(),
+  recipientUserId: z.uuid(),
   content: z.string().trim().min(1).max(500),
 });
 
 export const chatMessageSchema = z.object({
-  id: z.string().uuid(),
-  senderUserId: z.string().uuid(),
-  recipientUserId: z.string().uuid(),
+  id: z.uuid(),
+  senderUserId: z.uuid(),
+  recipientUserId: z.uuid(),
   content: z.string(),
-  createdAt: z.string().datetime(),
+  createdAt: z.iso.datetime(),
 });
 
 export const clientEvents = {

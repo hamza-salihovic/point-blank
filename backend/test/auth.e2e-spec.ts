@@ -122,10 +122,10 @@ describe("POST /api/auth/login", () => {
     await register().expect(201);
   });
 
-  it("logs in with the right password, whatever the email's case", async () => {
+  it("logs in with the right password, whatever the email's case or surrounding spaces", async () => {
     const res = await http()
       .post("/api/auth/login")
-      .send({ email: "NEW.Player@example.com", password: PLAYER.password })
+      .send({ email: " NEW.Player@example.com ", password: PLAYER.password })
       .expect(200);
 
     expect(res.body).toEqual({

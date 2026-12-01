@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 //---------- components ----------
-export const userIdSchema = z.string().uuid();
+export const userIdSchema = z.uuid();
 export const avatarUrlSchema = z.string().nullable();
 //export const avatarUrlSchema = z.url({protocol: /^https$/}).nullable();
 

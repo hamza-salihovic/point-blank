@@ -180,6 +180,15 @@ describe("GET /api/users/:id", () => {
 			.send()
 			.expect(400);
 	});
+	it("Queries a user id that isn't an RFC 9562 uuid", async () => {
+		const registered = await register().expect(201);
+
+		// UUID-shaped, but the variant digit is 7: rejected before the lookup, so 400 and not 404
+		await http().get("/api/users/00000000-0000-4000-7000-000000000001")
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(400);
+	});
 	it("Queries an unknown user id", async () => {
 		//auth verification
 		await http().get("/api/users/00000000-0000-0000-0000-000000000000").send().expect(401);

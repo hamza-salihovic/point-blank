@@ -1,10 +1,10 @@
 import { BadRequestException, Injectable, PipeTransform } from "@nestjs/common";
-import { ZodSchema } from "zod";
+import { ZodType } from "zod";
 
 // HTTP counterpart of the socket ZodValidationPipe: answers with 400 instead of a WsException
 @Injectable()
 export class ZodBodyPipe implements PipeTransform {
-  constructor(private readonly schema: ZodSchema) {}
+  constructor(private readonly schema: ZodType) {}
 
   transform(value: unknown) {
     const result = this.schema.safeParse(value);
