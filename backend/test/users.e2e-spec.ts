@@ -118,7 +118,7 @@ describe("Verify users api types", () => {
 });
 
 describe("GET /api/users", () => {
-	it("Queries all existing users", async () => {
+	it("Searches for a user in the API", async () => {
 		//auth verification
 		await http().get("/api/users").send().expect(401);
 		const registered = await register().expect(201);
@@ -127,22 +127,47 @@ describe("GET /api/users", () => {
 		//gather real user data
 		const userdata = await prisma.user.findMany({
 			select: { id: true, username: true },
+			where: {username: USER.username.toLowerCase()},
 			orderBy: { username: "asc" }
 		});
 		expect(userdata).not.toBe(null);
-		expect(userdata).not.toBe(undefined);
 
 		if (userdata == null) {
 			throw new Error("Got NULL userdata, cannot continue test.")
 		}
 
+		//Send malformatted queries to API
+		await http().get("/api/users")
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(400);
+		await http().get("/api/users?target=h")
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(400);
+
 		//query API for user data
-		const query = await http().get("/api/users")
+		const query = await http().get("/api/users?search="+USER.username)
 			.set("Cookie", cookieHeader(registered))
 			.send()
 			.expect(200);
 		const data = query.body;
 		expect(data).toEqual(userdata)
+
+		//multiple users
+		const bigUserdata = await prisma.user.findMany({
+			select: {id: true, username: true},
+			where: {username: {contains: "h"}},
+			orderBy: {username: "asc"}
+		});
+		expect(bigUserdata).not.toBe(null);
+
+		const bigQuery = await http().get("/api/users?search=h")
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(200);
+		const bigData = bigQuery.body;
+		expect(bigData).toEqual(bigUserdata);
 	});
 });
 
@@ -157,7 +182,6 @@ describe("GET /api/users/:id", () => {
 			select: { id: true, username: true, avatarUrl: true }
 		});
 		expect(userdata).not.toBe(null);
-		expect(userdata).not.toBe(undefined);
 
 		if (userdata == null) {
 			throw new Error("Got NULL userdata, cannot continue test.")
@@ -198,5 +222,45 @@ describe("GET /api/users/:id", () => {
 			.set("Cookie", cookieHeader(registered))
 			.send()
 			.expect(404);
+	});
+});
+
+//---------- regression tests: search input ----------
+// The search test above only sends well-formed, correctly cased input. These send
+// what a browser or a user can also send: a repeated key, an empty string, other casing.
+
+describe("GET /api/users search input", () => {
+	it("rejects a repeated search key with 400", async () => {
+		const registered = await register().expect(201);
+
+		// Express parses a repeated key into an array, which Prisma rejects
+		await http().get("/api/users?search=a&search=b")
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(400);
+	});
+
+	it("rejects an empty search with 400", async () => {
+		const registered = await register().expect(201);
+
+		// an empty string would match every username
+		await http().get("/api/users?search=")
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(400);
+	});
+
+	it("matches usernames case-insensitively", async () => {
+		const registered = await register().expect(201);
+		const stored = await prisma.user.findMany({
+			select: { id: true, username: true },
+		});
+		expect(stored).toHaveLength(1);
+
+		const res = await http().get("/api/users?search=" + stored[0].username.toUpperCase())
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(200);
+		expect(res.body, `search for "${stored[0].username.toUpperCase()}"`).toEqual(stored);
 	});
 });

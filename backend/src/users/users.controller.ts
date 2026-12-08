@@ -1,24 +1,44 @@
-import { Controller, Get, Param, HttpException, UseGuards } from "@nestjs/common";
-import { PublicUser, UserId, userIdSchema, MinimalUser} from "@pointblank/shared"
+import { Controller, Get, Param, HttpException, UseGuards, Query } from "@nestjs/common";
+import { PublicUser, UserId, userIdSchema, MinimalUser, UrlQuery } from "@pointblank/shared"
 import { PrismaService } from "../prisma/prisma.service";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { z} from "zod"
 
 @Controller("users")
+@UseGuards(JwtAuthGuard)
 export class UsersController {
 
 	constructor(private readonly prismaService: PrismaService) {}
 
 	@Get()
-	@UseGuards(JwtAuthGuard)
-	async getAllUsers(): Promise<MinimalUser[]> {
+	async getAllUsers(@Query() query: UrlQuery): Promise<MinimalUser[]> {
+		if (!("search" in query)) {
+			throw new HttpException("Need search string", 400);
+		}
+
+
+		let search: string;
+		try {
+			search = z.string().parse(query["search"]).toLowerCase();
+		}
+		catch {
+			throw new HttpException("Search input must be a string", 400);
+		}
+
+
+		if (search.length < 1) {
+			throw new HttpException("Emtpy search key", 400);
+		}
+
 		return await this.prismaService.user.findMany({
 			select: { id: true, username: true },
-      		orderBy: { username: "asc" },
+			where: {username: {contains: search}},
+			orderBy: { username: "asc" },
+			take: 10
 		});
 	}
 	
 	@Get(":id")
-	@UseGuards(JwtAuthGuard)
 	async getUserById( @Param("id") id: string): Promise<PublicUser | null> {
 		let parsedId: UserId;
 		try {
