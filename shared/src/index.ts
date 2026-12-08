@@ -98,5 +98,13 @@ export type {
 	UserId,
 	AvatarUrl,
 	MinimalUser,
-	PublicUser
+	PublicUser,
+	UrlQuery
 } from "./users.js"
+
+export {
+	friendDataSchema
+} from "./friends.js"
+export type {
+	FriendData
+} from "./friends.js"

@@ -7,6 +7,7 @@ export const avatarUrlSchema = z.string().nullable();
 
 export type UserId = z.infer<typeof userIdSchema>;
 export type AvatarUrl = z.infer<typeof avatarUrlSchema>;
+export type UrlQuery = {[key: string]: string};
 
 //---------- objects ----------
 export const minimalUserSchema = z.object({
