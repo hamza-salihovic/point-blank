@@ -90,6 +90,13 @@ model ChatMessage {
 
 	sender		User	@relation("ChatSender", fields: [senderId], references: [id], onDelete: Cascade)
 	recipient	User	@relation("ChatRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+	// A conversation's history is both directions of (senderId, recipientId), newest first;
+	// the second index finds the conversations where I only ever received
+	@@index([senderId, recipientId, createdAt])
+	@@index([recipientId, createdAt])
+	// The cleanup deletes by age alone
+	@@index([createdAt])
 }
 
 // ---------- Stats ----------
