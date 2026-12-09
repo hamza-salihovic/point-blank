@@ -55,6 +55,9 @@ export type {
 } from "./game-state.js";
 
 export {
+  CHAT_MESSAGE_MAX_LENGTH,
+  chatErrorCodeSchema,
+  chatErrorSchema,
   chatMessageSchema,
   chatSendSchema,
   clientEventNames,
@@ -74,6 +77,8 @@ export {
   serverEvents,
 } from "./socket-events.js";
 export type {
+  ChatErrorCode,
+  ChatErrorPayload,
   ChatMessagePayload,
   ChatSendPayload,
   GameErrorCode,
@@ -108,3 +113,13 @@ export {
 export type {
 	FriendData
 } from "./friends.js"
+
+export {
+  chatConversationSchema,
+  chatHistoryQuerySchema,
+  CHAT_CONVERSATION_CAP,
+  CHAT_HISTORY_PAGE_SIZE,
+  CHAT_RATE_LIMIT,
+  CHAT_RETENTION_DAYS,
+} from "./chat.js";
+export type { ChatConversation, ChatHistoryQuery } from "./chat.js";

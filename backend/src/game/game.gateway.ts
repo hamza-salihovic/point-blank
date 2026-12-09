@@ -1,5 +1,4 @@
 import { Logger } from "@nestjs/common";
-import { JwtService } from "@nestjs/jwt";
 import {
   ConnectedSocket,
   MessageBody,
@@ -16,13 +15,11 @@ import {
   type GameShootPayload,
   type LobbyRoomPayload,
 } from "@pointblank/shared";
-import { parseCookie } from "cookie";
 import { Server, Socket } from "socket.io";
-import { AUTH_COOKIE } from "../auth/auth-cookie";
-import { userIdFromToken } from "../auth/session";
+import { SocketAuth } from "../auth/socket-auth";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
 import { GameService } from "./game.service";
-import { getPlayerId, setPlayerId } from "./player-id";
+import { getPlayerId } from "./player-id";
 
 @WebSocketGateway()
 export class GameGateway
@@ -35,25 +32,13 @@ export class GameGateway
 
   constructor(
     private readonly gameService: GameService,
-    private readonly jwt: JwtService,
+    private readonly socketAuth: SocketAuth,
   ) {}
 
   afterInit(server: Server): void {
     this.gameService.setServer(server);
-
-    // Runs before the connection is accepted, so a client without a session
-    // only ever sees connect_error and never reaches a handler
-    server.use((client, next) => {
-      const cookies = parseCookie(client.handshake.headers.cookie ?? "");
-      void userIdFromToken(this.jwt, cookies[AUTH_COOKIE]).then((userId) => {
-        if (!userId) {
-          next(new Error("Unauthorized"));
-          return;
-        }
-        setPlayerId(client, userId);
-        next();
-      });
-    });
+    // The chat gateway shares this server and installs the same check; it runs once
+    this.socketAuth.install(server);
   }
 
   handleConnection(client: Socket): void {

@@ -72,9 +72,12 @@ export const gamePlayerReconnectedSchema = z.object({
   userId: z.uuid(),
 });
 
+// Longest chat message, counted after trimming
+export const CHAT_MESSAGE_MAX_LENGTH = 420;
+
 export const chatSendSchema = z.object({
   recipientUserId: z.uuid(),
-  content: z.string().trim().min(1).max(500),
+  content: z.string().trim().min(1).max(CHAT_MESSAGE_MAX_LENGTH),
 });
 
 export const chatMessageSchema = z.object({
@@ -83,6 +86,20 @@ export const chatMessageSchema = z.object({
   recipientUserId: z.uuid(),
   content: z.string(),
   createdAt: z.iso.datetime(),
+});
+
+// Why a chat message was refused, for clients to branch on; `message` is only for display
+export const chatErrorCodeSchema = z.enum([
+  "SELF_MESSAGE",
+  "RECIPIENT_NOT_FOUND",
+  "BLOCKED", // either user blocked the other
+  "RATE_LIMITED", // more than CHAT_RATE_LIMIT.messages sends in CHAT_RATE_LIMIT.windowMs
+]);
+
+// A refused chat:send, sent to the sender only; nothing was stored or delivered
+export const chatErrorSchema = z.object({
+  code: chatErrorCodeSchema,
+  message: z.string(),
 });
 
 export const clientEvents = {
@@ -104,6 +121,7 @@ export const serverEvents = {
   "game:player_disconnected": gamePlayerDisconnectedSchema,
   "game:player_reconnected": gamePlayerReconnectedSchema,
   "chat:message": chatMessageSchema,
+  "chat:error": chatErrorSchema,
 } as const;
 
 export const clientEventNames = Object.keys(clientEvents);
@@ -121,3 +139,5 @@ export type GamePlayerDisconnectedPayload = z.infer<typeof gamePlayerDisconnecte
 export type GamePlayerReconnectedPayload = z.infer<typeof gamePlayerReconnectedSchema>;
 export type ChatSendPayload = z.infer<typeof chatSendSchema>;
 export type ChatMessagePayload = z.infer<typeof chatMessageSchema>;
+export type ChatErrorCode = z.infer<typeof chatErrorCodeSchema>;
+export type ChatErrorPayload = z.infer<typeof chatErrorSchema>;

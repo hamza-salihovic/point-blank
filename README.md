@@ -129,7 +129,7 @@ ft_transcendence/
 | --- | --- | --- | --- |
 | **Frontend** | React (Vite) + TypeScript | In the repo | Unified language with the backend; pairs with React Three Fiber later. |
 | **Styling** | Tailwind CSS | In the repo | Utility styling for the UI. |
-| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, and `friends` exist. Health, the dev user list, and auth (`/api/auth/register`, `login`, `logout`, `me`) are implemented. |
+| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, and `friends` exist. Health, the dev user list, auth (`/api/auth/register`, `login`, `logout`, `me`) and direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`) are implemented. |
 | **Database & ORM** | PostgreSQL + Prisma 7 | In the repo | Schema, initial migration, and seed run on startup. |
 | **Validation** | Zod | In the repo | Shared game-state and socket-event contracts in `shared/`. |
 | **Auth** | bcrypt + JWT (`@nestjs/jwt`) | In the repo | Passwords hashed with bcrypt; the session is a JWT in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, checked by `JwtAuthGuard`. |
@@ -148,7 +148,7 @@ v1 lives in `backend/prisma/schema.prisma`. `docker compose up` applies `backend
 * `Friendship`: requester, addressee, status (`PENDING`, `ACCEPTED`, `BLOCKED`)
 * `Match`: player1, optional player2, status, optional winner
 * `RoundLog`: match, round number, shooter, target, shell (`LIVE` or `BLANK`), whether the round ended
-* `ChatMessage`: sender, recipient, content, timestamp
+* `ChatMessage`: sender, recipient, content, timestamp; kept 30 days, at most 200 per conversation
 
 ---
 
@@ -163,7 +163,7 @@ v1 lives in `backend/prisma/schema.prisma`. `docker compose up` applies `backend
 | 3D Tabletop UI | ⏳ Planned | Not assigned | Three.js scene and PS1 post-processing shaders. |
 | Multiplayer & WebSockets | 🚧 In progress | hasaliho | Lobby rooms, match start when a room fills, forfeit and room close on leave (#19); `game:shoot` through a match to the end (#56); a lost connection gets 30 s to come back (#25). Players are their session's user, with one seat per user across tabs (#41). Next: the real engine (#18), matchmaking (#24). |
 | AI Opponent | ⏳ Planned | Not assigned | Single-player AI opponent logic. |
-| Chat & Friends System | ⏳ Planned | Not assigned | Direct messaging, friend list, and online status. |
+| Chat & Friends System | 🚧 In progress | hasaliho (chat), kmautner (friends) | Direct messaging backend done (#33); friend list (#22) in review; online status planned. |
 | Privacy Policy & ToS | ⏳ Planned | Not assigned | Mandatory accessible legal pages. |
 
 ---
