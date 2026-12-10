@@ -1,3 +1,5 @@
+import type { BotDifficulty } from "@pointblank/shared";
+import type { BotSession, BotSessionHandlers } from "./ai";
 import type { Dealer } from "./engine";
 
 /**
@@ -9,3 +11,16 @@ import type { Dealer } from "./engine";
  */
 export const DEALER_FACTORY = Symbol("DEALER_FACTORY");
 export type DealerFactory = () => Dealer;
+
+/**
+ * NestJS DI token for creating a fresh `BotSession` per single-player match.
+ *
+ * Production provides `(difficulty, handlers) => new BotSession(new Bot(difficulty), handlers)`
+ * in `GameModule` (using the default pacing delay). Gateway tests can override this token to inject
+ * deterministic bots, custom delays (e.g. `() => 0`), or failing bots.
+ */
+export const BOT_FACTORY = Symbol("BOT_FACTORY");
+export type BotFactory = (
+  difficulty: BotDifficulty,
+  handlers: BotSessionHandlers,
+) => BotSession;
