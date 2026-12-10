@@ -1,7 +1,9 @@
 import { z } from "zod";
+import { botDifficultySchema, DEFAULT_BOT_DIFFICULTY } from "./bot.js";
 import {
   gameUpdateSchema,
   matchSnapshotSchema,
+  playerIdSchema,
   shotTargetSchema,
 } from "./game-state.js";
 
@@ -13,11 +15,15 @@ export const lobbyRoomSchema = z.object({
 
 export const lobbyRoomUpdatedSchema = z.object({
   roomId: roomIdSchema,
-  players: z.array(z.string()),
+  players: z.array(playerIdSchema).max(2),
 });
 
 export const lobbyErrorSchema = z.object({
   message: z.string(),
+});
+
+export const lobbyPlayBotSchema = z.object({
+  difficulty: botDifficultySchema.default(DEFAULT_BOT_DIFFICULTY),
 });
 
 // Client events carry no user id: the server takes it from the authenticated socket (#41)
@@ -106,6 +112,7 @@ export const clientEvents = {
   "lobby:create_room": lobbyRoomSchema,
   "lobby:join_room": lobbyRoomSchema,
   "lobby:leave_room": lobbyRoomSchema,
+  "lobby:play_bot": lobbyPlayBotSchema,
   "game:shoot": gameShootSchema,
   "chat:send": chatSendSchema,
 } as const;
@@ -130,6 +137,8 @@ export const serverEventNames = Object.keys(serverEvents);
 export type LobbyRoomPayload = z.infer<typeof lobbyRoomSchema>;
 export type LobbyRoomUpdatedPayload = z.infer<typeof lobbyRoomUpdatedSchema>;
 export type LobbyErrorPayload = z.infer<typeof lobbyErrorSchema>;
+export type LobbyPlayBotInput = z.input<typeof lobbyPlayBotSchema>;
+export type LobbyPlayBotPayload = z.infer<typeof lobbyPlayBotSchema>;
 export type GameShootPayload = z.infer<typeof gameShootSchema>;
 export type GameUpdatesPayload = z.infer<typeof gameUpdatesSchema>;
 export type GameSnapshotPayload = z.infer<typeof gameSnapshotSchema>;

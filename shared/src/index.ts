@@ -9,6 +9,20 @@ export {
 export type { AuthUser, LoginPayload, RegisterPayload } from "./auth.js";
 
 export {
+  BOT_DIFFICULTIES,
+  BOT_DISPLAY_NAMES,
+  BOT_ID_PREFIX,
+  DEFAULT_BOT_DIFFICULTY,
+  botDifficultySchema,
+  botIdSchema,
+  getBotDifficulty,
+  getBotDisplayName,
+  isBotPlayer,
+  makeBotId,
+} from "./bot.js";
+export type { BotDifficulty, BotId } from "./bot.js";
+
+export {
   completedMatchResultSchema,
   endedMatchSnapshotSchema,
   forfeitMatchResultSchema,
@@ -20,6 +34,7 @@ export {
   matchStartSchema,
   maxRoundsSchema,
   perPlayerIntSchema,
+  playerIdSchema,
   rosterSchema,
   roundEndSchema,
   roundStartSchema,
@@ -70,6 +85,7 @@ export {
   gameSnapshotSchema,
   gameUpdatesSchema,
   lobbyErrorSchema,
+  lobbyPlayBotSchema,
   lobbyRoomSchema,
   lobbyRoomUpdatedSchema,
   roomIdSchema,
@@ -89,6 +105,8 @@ export type {
   GameSnapshotPayload,
   GameUpdatesPayload,
   LobbyErrorPayload,
+  LobbyPlayBotInput,
+  LobbyPlayBotPayload,
   LobbyRoomPayload,
   LobbyRoomUpdatedPayload,
 } from "./socket-events.js";

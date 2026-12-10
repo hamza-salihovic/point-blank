@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { userIdSchema, type UserId } from "./users.js";
+import { botIdSchema } from "./bot.js";
+import { userIdSchema } from "./users.js";
 
 /** Shot target relative to the shooter. */
 export const shotTargetSchema = z.enum(["self", "opponent"]);
@@ -14,16 +15,25 @@ export type ShotTarget = z.infer<typeof shotTargetSchema>;
 export type Shell = z.infer<typeof shellSchema>;
 
 /**
- * A player's stable identity (a UUID), supplied by the authenticated backend.
+ * A player's stable in-match identity: either a human user UUID or a canonical
+ * AI opponent ID (`"bot:<difficulty>"`).
  */
-export type PlayerId = UserId;
+export const playerIdSchema = z.union([userIdSchema, botIdSchema]);
+
+/**
+ * A player's stable in-match identity, supplied by the authenticated backend:
+ * either a human user UUID or a canonical AI opponent ID (`"bot:<difficulty>"`).
+ */
+export type PlayerId = z.infer<typeof playerIdSchema>;
 
 /** The two players of a match. The roster stays the same for the whole match. */
-export const rosterSchema = z.tuple([userIdSchema, userIdSchema]).readonly();
+export const rosterSchema = z
+  .tuple([playerIdSchema, playerIdSchema])
+  .readonly();
 
 /** One non-negative integer per player, keyed by player ID. */
 export const perPlayerIntSchema = z
-  .record(userIdSchema, z.int().nonnegative())
+  .record(playerIdSchema, z.int().nonnegative())
   .readonly();
 
 const shellCountShape = {
@@ -45,14 +55,14 @@ export const terminationReasonSchema = z.enum(["server_error"]);
 /** Result when a player wins a majority of rounds. */
 export const completedMatchResultSchema = z.object({
   kind: z.literal("completed"),
-  winnerId: userIdSchema,
+  winnerId: playerIdSchema,
   roundWins: perPlayerIntSchema,
 });
 
 /** Result when a player forfeits and the opponent wins with the current round score. */
 export const forfeitMatchResultSchema = z.object({
   kind: z.literal("forfeit"),
-  winnerId: userIdSchema,
+  winnerId: playerIdSchema,
   roundWins: perPlayerIntSchema,
 });
 
@@ -103,14 +113,14 @@ export const loadoutAnnouncementSchema = z.object({
  */
 export const turnStartSchema = z.object({
   type: z.literal("turn_start"),
-  playerId: userIdSchema,
+  playerId: playerIdSchema,
 });
 
 /** A shell was fired and revealed. */
 export const shotOutcomeSchema = z.object({
   type: z.literal("shot_outcome"),
-  shooterId: userIdSchema,
-  targetId: userIdSchema,
+  shooterId: playerIdSchema,
+  targetId: playerIdSchema,
   shell: shellSchema,
   targetHp: z.int().nonnegative(),
 });
@@ -118,7 +128,7 @@ export const shotOutcomeSchema = z.object({
 /** A round ended, and its winner gains one round win. */
 export const roundEndSchema = z.object({
   type: z.literal("round_end"),
-  winnerId: userIdSchema,
+  winnerId: playerIdSchema,
 });
 
 /** The last update of every match. */
@@ -152,7 +162,7 @@ export const runningMatchSnapshotSchema = z.object({
   round: z.int().min(1),
   roundWins: perPlayerIntSchema,
   hp: perPlayerIntSchema,
-  turnId: userIdSchema,
+  turnId: playerIdSchema,
   shellCounts: shellCountsSchema,
 });
 

@@ -11,8 +11,10 @@ import {
 } from "@nestjs/websockets";
 import {
   gameShootSchema,
+  lobbyPlayBotSchema,
   lobbyRoomSchema,
   type GameShootPayload,
+  type LobbyPlayBotPayload,
   type LobbyRoomPayload,
 } from "@pointblank/shared";
 import { Server, Socket } from "socket.io";
@@ -75,6 +77,14 @@ export class GameGateway
     @ConnectedSocket() client: Socket,
   ): void {
     this.gameService.leaveRoom(client, data.roomId);
+  }
+
+  @SubscribeMessage("lobby:play_bot")
+  handlePlayBot(
+    @MessageBody(new ZodValidationPipe(lobbyPlayBotSchema)) data: LobbyPlayBotPayload,
+    @ConnectedSocket() client: Socket,
+  ): void {
+    this.gameService.playBot(client, data.difficulty);
   }
 
   @SubscribeMessage("game:shoot")

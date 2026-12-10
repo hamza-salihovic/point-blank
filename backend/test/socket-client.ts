@@ -75,6 +75,44 @@ export class TestPlayer {
     });
   }
 
+  // Resolves immediately if `check()` already matches `received`, otherwise waits for
+  // incoming events. Because the constructor registered the first `onAny` listener,
+  // `received` is already updated before `check()` runs on each new event.
+  waitFor<T>(
+    check: () => T | undefined | false,
+    description: string,
+    timeoutMs = 2000,
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const immediate = check();
+      if (immediate) {
+        resolve(immediate);
+        return;
+      }
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.socket.offAny(onAny);
+      };
+      const onAny = () => {
+        try {
+          const matched = check();
+          if (matched) {
+            cleanup();
+            resolve(matched);
+          }
+        } catch (error) {
+          cleanup();
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${description}`));
+      }, timeoutMs);
+      this.socket.onAny(onAny);
+    });
+  }
+
   // Names of the events received after `mark` (a previous `received.length`)
   eventsSince(mark: number): string[] {
     return this.received.slice(mark).map((r) => r.event);
