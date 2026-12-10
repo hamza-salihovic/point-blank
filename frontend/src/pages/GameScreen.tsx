@@ -1,35 +1,66 @@
 import type { ShotTarget } from "@pointblank/shared";
+import { useNavigate } from "react-router-dom";
 import { GameRoom } from "./GameRoom";
-import {
-	fakeMatchResult,
-	fakeGameState,
-	fakeLastShot,
-	fakeRoundWinnerId,
-	fakeUsernames,
-	PLAYER_ID
-} from "../components/fakeGameState";
+import { useGame } from "../game/GameContext";
+import { useAuth } from "../auth/AuthContext";
+import { socket } from "../socket/socket";
+import { useUsernames } from "../game/useUsernames";
+import { useSocketStatus } from "../socket/SocketContext";
+import { DisconnectBanner } from "../components/DisconnectBanner";
 
 export function GameScreen()
 {
+	const { state, dispatch } = useGame();
+	const { user } = useAuth();
+	const navigate = useNavigate();
+	const usernames = useUsernames(state.match?.players);
+	const socketStatus = useSocketStatus();
+	const opponentAway = socketStatus === "connected" ? state.opponentAway : null;
+
 	function shoot(target: ShotTarget)
 	{
-		// eslint-disable-next-line no-console -- temporary: shoot is wired to game:shoot in #43
-		console.log("shoot:", target);
+		if (state.matchId === null || !socket.connected)
+			return;
+		socket.emit("game:shoot", { matchId: state.matchId, target });
+		dispatch({ type: "shot_sent" });
 	}
 	function backToLobby()
 	{
-		// eslint-disable-next-line no-console -- temporary: navigates to the lobby in #42
-		console.log("Back to the lobby");
+		dispatch({ type: "room_left" });
+		navigate("/lobby");
+	}
+
+	if (state.match === null || user === null)
+	{
+		return (
+			<main className={"h-full overflow-y-auto bg-zinc-950 text-zinc-100"}>
+				<p>Waiting for a match...</p>
+				{state.error && <p>{state.error}</p>}
+			</main>
+		);
 	}
 	return (
-		<main className={"min-h-screen bg-zinc-950 text-zinc-100"}>
+		<main className={"h-full overflow-y-auto bg-zinc-950 text-zinc-100"}>
+		{socketStatus !== "connected" && (
+			<p className="fixed inset-x-0 top-16 text-center font-bold text-red-500">
+				{socketStatus === "connecting" ? "Connecting..." : "Connection lost, reconnecting..."}
+			</p>
+		)}
+		{opponentAway !== null && (
+			<DisconnectBanner
+				name={usernames[opponentAway.userId] ?? "Your opponent"}
+				deadline={opponentAway.deadline}
+			/>
+		)}
 		<GameRoom
-			state={fakeGameState}
-			lastShot={fakeLastShot}
-			roundWinnerId={fakeRoundWinnerId}
-			matchEnded={fakeMatchResult}
-			playerId={PLAYER_ID}
-			usernames={fakeUsernames}
+			state={state.match}
+			lastShot={state.lastShot}
+			roundWinnerId={state.roundWinnerId}
+			matchEnded={state.matchEnded}
+			playerId={user.id}
+			usernames={usernames}
+			error={state.error ?? undefined}
+			pending={state.pending || socketStatus !== "connected" || state.opponentAway !== null || state.awaitingSnapshot}
 			shoot={shoot}
 			backToLobby={backToLobby}
 		/>

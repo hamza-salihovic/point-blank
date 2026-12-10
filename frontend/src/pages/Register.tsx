@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { registerUser } from "../hooks/registerUser";
+import { useAuth } from "../auth/AuthContext";
 
 export function Register()
 {
 	const navigate = useNavigate();
+	const { register } = useAuth();
 	const [username, setUsername] = useState("");
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
@@ -15,7 +16,7 @@ export function Register()
 	{
 		event.preventDefault();
 		try {
-			await registerUser({ username, email, password });
+			await register({ username, email, password });
 			navigate("/lobby");
 		} catch {
 			setError("Registration failed");

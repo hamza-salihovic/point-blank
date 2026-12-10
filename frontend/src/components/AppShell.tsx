@@ -1,22 +1,33 @@
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import {logoutUser} from "../hooks/logoutUser";
-import {fetchMe} from "../hooks/fetchMe";
-import {useEffect, useState} from "react";
-import {AuthUser} from "@pointblank/shared";
+import { useAuth } from "../auth/AuthContext";
+import { useGame } from "../game/GameContext";
+import { socket } from "../socket/socket";
+import { useEffect, useRef } from "react";
+import { ConnectionStatus } from "./ConnectionStatus";
 
 const navLinkClass = "rounded-2xl px-2 py-0.5 bg-zinc-300";
 
 
 export function AppShell()
 {
+	const { user, logout } = useAuth();
+	const { state } = useGame();
 	const n = useNavigate();
+	const matchId = state.matchId;
+	const matchOver = state.matchEnded !== null;
+	const shownMatchId = useRef<string | null>(null);
+
+	useEffect(() =>
+	{
+		if (matchId !== null && !matchOver && matchId !== shownMatchId.current)
+			n("/gameRoom");
+		shownMatchId.current = matchId;
+	}, [matchId, matchOver, n]);
+
 	async function handleLogout() { // getting logout logic
-		await logoutUser();
+		await logout();
 		n("/");
 	}
-	
-	const [me, setMe] = useState<AuthUser | null>(null);//getting current user.
-	useEffect(() => { fetchMe().then(setMe).catch(()=> setMe(null))}, []);
 	
 return (
 		<div className="flex h-screen flex-col overflow-hidden">
@@ -30,7 +41,13 @@ return (
 		</ul>
 		</nav>
 		<div className="ml-auto flex items-center gap-5">
-		<p>{me ? me.username : "getting your name"}</p>
+		<p>{user ? user.username : "getting your name"}</p>
+		<ConnectionStatus />
+		<p>room: {state.roomId ?? "none"}</p>
+		<button onClick={() => socket.emit("lobby:create_room", { roomId: "test" })}>create room</button>
+		<button onClick={() => socket.emit("lobby:leave_room", { roomId: "test" })}>leave room</button>
+		<p>error: {state.error ?? "-"}</p>
+		<button onClick={() => socket.emit("lobby:join_room", { roomId: "test" })}>join room</button>
 		<button className="rounded-2xl px-2 py-0.5 bg-zinc-300" onClick={handleLogout}>logout</button>
 		<Link to="/login" className="rounded-2xl px-2 py-0.5 bg-zinc-300">switch account</Link>
 		</div>

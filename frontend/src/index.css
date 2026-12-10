@@ -25,7 +25,20 @@
 @theme
 {
     --animate-last-action: flash-in 1.5s ease-out;
-    --animate-round-win: flash-in 2s ease-out;
+    --animate-round-win: round-banner 2.5s ease-out forwards;
+    --animate-round-win-reduced: round-banner-reduced 2.5s linear forwards;
+    @keyframes round-banner
+    {
+        0%      { opacity: 0; transform: scale(1.3); }
+        15%     { opacity: 1; transform: scale(1); }
+        75%     { opacity: 1; }
+        100%    { opacity: 0; }
+    }
+    @keyframes round-banner-reduced
+    {
+        0%, 75% { opacity: 1; }
+        100%    { opacity: 0; }
+    }
     @keyframes flash-in
     {
         0%      { opacity: 0; transform: scale(1.3); }
