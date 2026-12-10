@@ -38,7 +38,7 @@ export function MatchResult ({matchId, result, playerId, usernames, backToLobby}
             resultText = "DEFEAT";
     }
     return (
-        <div className={`flex min-h-dvh flex-col items-center justify-between gap-6 p-4 text-center ${bgClass}`}>
+        <div className={`flex min-h-full flex-col items-center justify-between gap-6 p-4 text-center ${bgClass}`}>
                 <p className="text-4xl sm:text-6xl font-black font-mono tracking-widest mt-8 sm:mt-60 text-shadow-lg text-shadow-black/70">
                     {resultText}
                 </p>

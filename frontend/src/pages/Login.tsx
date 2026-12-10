@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { loginUser } from "../hooks/loginUser";
+import { useAuth } from "../auth/AuthContext";
 
 export function Login()
 {
 	const navigate = useNavigate();
+	const { login } = useAuth();
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState("");
@@ -14,7 +15,7 @@ export function Login()
 	{
 		event.preventDefault();
 		try {
-			await loginUser({ email, password });
+			await login({ email, password });
 			navigate("/lobby");
 		} catch {
 			setError("Login failed");

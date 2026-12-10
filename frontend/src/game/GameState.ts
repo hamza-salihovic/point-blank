@@ -1,0 +1,256 @@
+import type { MatchResult, PlayerId, RunningMatchSnapshot, ShotOutcome, GameUpdate, MatchSnapshot } from "@pointblank/shared";
+
+export type GameState =
+{
+    roomId: string | null;
+    roomPlayers: string[];
+    matchId: string | null;
+    match: RunningMatchSnapshot | null;
+    lastShot: ShotOutcome | null;
+    roundWinnerId: PlayerId | null;
+    matchEnded: { matchId: string; result: MatchResult } | null;
+    error: string | null;
+    opponentAway: { userId: PlayerId; deadline: string } | null;
+    pending: boolean;
+    awaitingSnapshot: boolean;
+};
+
+export const initialGameState: GameState =
+{
+    roomId: null,
+    roomPlayers: [],
+    matchId: null,
+    match: null,
+    lastShot: null,
+    roundWinnerId: null,
+    matchEnded: null,
+    error: null,
+    opponentAway: null,
+    pending: false,
+    awaitingSnapshot: false,
+};
+
+export type GameAction =
+    | { type: "game_updates"; matchId: string; updates: readonly GameUpdate[] }
+    | { type: "room_created"; roomId: string }
+    | { type: "room_updated"; roomId: string; players: string[] }
+    | { type: "room_left" }
+    | { type: "error"; message: string }
+    | { type: "snapshot"; matchId: string; snapshot: MatchSnapshot }
+    | { type: "player_disconnected"; matchId: string; userId: PlayerId; deadline: string }
+    | { type: "player_reconnected"; matchId: string; userId: PlayerId }
+    | { type: "shot_sent" }
+    | { type: "connection_lost" }
+    | { type: "snapshot_timeout" };
+
+function applyUpdate(state: GameState, matchId: string, update: GameUpdate): GameState
+{
+    if (update.type === "match_start")
+    {
+        const [first, second] = update.players;
+        return {
+            ...state,
+            matchId,
+            match:
+            {
+                status: "running",
+                players: update.players,
+                maxRounds: update.maxRounds,
+                startingHp: 0,
+                round: 0,
+                roundWins: { [first]: 0, [second]: 0 },
+                hp: {},
+                turnId: first,
+                shellCounts: { live: 0, blank: 0 },
+            },
+            lastShot: null,
+            roundWinnerId: null,
+            matchEnded: null,
+            error: null,
+            opponentAway: null,
+            awaitingSnapshot: false,
+        };
+    }
+    const match = state.match;
+    if (match === null || matchId !== state.matchId)
+        return (state);
+    switch (update.type)
+    {
+        case "round_start":
+            return {
+                ...state,
+                match:
+                {
+                    ...match,
+                    round: update.round,
+                    hp: update.hp,
+                    startingHp: Math.max(...Object.values(update.hp)),
+                },
+            };
+        case "loadout_announcement":
+            return {
+                ...state,
+                match:
+                {
+                    ...match,
+                    shellCounts: update.shellCounts,
+                },
+            };
+        case "turn_start":
+            return {
+                ...state,
+                match:
+                {
+                    ...match,
+                    turnId: update.playerId,
+                },
+            };
+        case "shot_outcome":
+            return {
+                ...state,
+                lastShot: update,
+                roundWinnerId: null,
+                match:
+                {
+                    ...match,
+                    hp: { ...match.hp, [update.targetId]: update.targetHp },
+                    shellCounts:
+                    {
+                        ...match.shellCounts,
+                        [update.shell]: match.shellCounts[update.shell] - 1,
+                    },
+                },
+            };
+        case "round_end":
+            return {
+                ...state,
+                roundWinnerId: update.winnerId,
+                match:
+                {
+                    ...match,
+                    roundWins:
+                    {
+                        ...match.roundWins,
+                        [update.winnerId]: (match.roundWins[update.winnerId] ?? 0) + 1,
+                    },
+                },
+            };
+        case "match_end":
+            return {
+                ...state,
+                roomId: null,
+                roomPlayers: [],
+                opponentAway: null,
+                matchEnded:
+                {
+                    matchId,
+                    result: update.result,
+                },
+            };
+    }
+}
+
+export function gameReducer(state: GameState, action: GameAction): GameState
+{
+    switch (action.type)
+    {
+        case "game_updates":
+        {
+            let next = state;
+            for (const update of action.updates)
+                next = applyUpdate(next, action.matchId, update);
+            return {
+                ...next,
+                pending: false,
+                error: null,
+            };
+        }
+        case "room_created":
+            return {
+                ...initialGameState,
+                roomId: action.roomId,
+            };
+        case "room_updated":
+            return {
+                ...state,
+                roomId: action.roomId,
+                roomPlayers: action.players,
+            };
+        case "room_left":
+            return (initialGameState);
+        case "error":
+            return {
+                ...state,
+                error: action.message,
+                pending: false,
+            };
+        case "snapshot":
+            if (action.snapshot.status === "running")
+                return {
+                    ...state,
+                    matchId: action.matchId,
+                    match: action.snapshot,
+                    lastShot: null,
+                    roundWinnerId: null,
+                    matchEnded: null,
+                    opponentAway: null,
+                    pending: false,
+                    awaitingSnapshot: false,
+                    error: null,
+                };
+            return {
+                ...state,
+                matchId: action.matchId,
+                awaitingSnapshot: false,
+                error: null,
+                matchEnded:
+                {
+                    matchId: action.matchId,
+                    result: action.snapshot.result,
+                },
+            };
+        case "player_disconnected":
+            if (action.matchId !== state.matchId)
+                return (state);
+            return {
+                ...state,
+                opponentAway:
+                {
+                    userId: action.userId,
+                    deadline: action.deadline,
+                },
+            };
+        case "player_reconnected":
+            if (action.matchId !== state.matchId || state.opponentAway?.userId !== action.userId)
+                return (state);
+            return {
+                ...state,
+                opponentAway: null,
+            };
+        case "shot_sent":
+            return {
+                ...state,
+                pending: true,
+            };
+        case "connection_lost":
+            if (state.match === null)
+                return {
+                    ...state,
+                    roomId: null,
+                    roomPlayers: [],
+                };
+            if (state.matchEnded !== null)
+                return (state);
+            return {
+                ...state,
+                awaitingSnapshot: true,
+            };
+        case "snapshot_timeout":
+            if (!state.awaitingSnapshot)
+                return (state);
+            return {
+                ...initialGameState,
+                error: "The match is no longer available",
+            };
+    }
+}
