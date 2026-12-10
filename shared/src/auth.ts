@@ -15,7 +15,7 @@ export const emailSchema = z
   .trim()
   .toLowerCase()
   .check(z.email("Invalid email address"))
-  .max(254);
+  .max(254, "Email can be at most 254 characters");
 
 // Never trimmed: the hash compares exact bytes
 export const passwordSchema = z
@@ -32,7 +32,7 @@ export const registerSchema = z.object({
 // Login only checks the shape; whether the password is right is decided by the hash
 export const loginSchema = z.object({
   email: emailSchema,
-  password: z.string().min(1),
+  password: z.string().min(1, "Password is required"),
 });
 
 // What the client gets back from register, login and /api/auth/me (never the password hash)
