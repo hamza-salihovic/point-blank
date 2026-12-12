@@ -77,6 +77,7 @@ export {
   chatSendSchema,
   clientEventNames,
   clientEvents,
+  durationMsSchema,
   gameErrorCodeSchema,
   gameErrorSchema,
   gamePlayerDisconnectedSchema,
@@ -91,6 +92,7 @@ export {
   roomIdSchema,
   serverEventNames,
   serverEvents,
+  turnNumberSchema,
 } from "./socket-events.js";
 export type {
   ChatErrorCode,

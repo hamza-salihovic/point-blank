@@ -61,7 +61,7 @@ export function GameProvider({ children }: { children: ReactNode })
             const payload = parsePayload("game:updates", raw);
             if (payload === null)
                 return;
-            dispatch({ type: "game_updates", matchId: payload.matchId, updates: payload.updates });
+            dispatch({ type: "game_updates", matchId: payload.matchId, updates: payload.updates, turn: payload.turn });
         }
         function onSnapshot(raw: unknown)
         {
@@ -69,7 +69,7 @@ export function GameProvider({ children }: { children: ReactNode })
             if (payload === null)
                 return;
             clearTimeout(snapshotTimer);
-            dispatch({ type: "snapshot", matchId: payload.matchId, snapshot: payload.snapshot });
+            dispatch({ type: "snapshot", matchId: payload.matchId, snapshot: payload.snapshot, turn: payload.turn });
         }
         function onGameError(raw: unknown)
         {
@@ -83,7 +83,10 @@ export function GameProvider({ children }: { children: ReactNode })
             const payload = parsePayload("game:player_disconnected", raw);
             if (payload === null)
                 return;
-            dispatch({ type: "player_disconnected", matchId: payload.matchId, userId: payload.userId, deadline: payload.deadline });
+            // The server sends the time left, not a date: count down from when it arrived, on a
+            // clock no system time change can move. Fixed here, so a banner that remounts keeps it.
+            const endsAt = performance.now() + payload.remainingMs;
+            dispatch({ type: "player_disconnected", matchId: payload.matchId, userId: payload.userId, endsAt });
         }
         function onPlayerReconnected(raw: unknown)
         {

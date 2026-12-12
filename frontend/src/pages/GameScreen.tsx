@@ -19,9 +19,9 @@ export function GameScreen()
 
 	function shoot(target: ShotTarget)
 	{
-		if (state.matchId === null || !socket.connected)
+		if (state.matchId === null || state.turn === null || !socket.connected)
 			return;
-		socket.emit("game:shoot", { matchId: state.matchId, target });
+		socket.emit("game:shoot", { matchId: state.matchId, target, turn: state.turn });
 		dispatch({ type: "shot_sent" });
 	}
 	function backToLobby()
@@ -49,7 +49,7 @@ export function GameScreen()
 		{opponentAway !== null && (
 			<DisconnectBanner
 				name={usernames[opponentAway.userId] ?? "Your opponent"}
-				deadline={opponentAway.deadline}
+				endsAt={opponentAway.endsAt}
 			/>
 		)}
 		<GameRoom

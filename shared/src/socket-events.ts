@@ -9,6 +9,12 @@ import {
 
 export const roomIdSchema = z.string().trim().min(1).max(20);
 
+// A turn's number, counted from 1 per match (#78)
+export const turnNumberSchema = z.int().min(1);
+
+// Milliseconds left at the moment of sending, relative so a client counts down from arrival (#78)
+export const durationMsSchema = z.int().nonnegative();
+
 export const lobbyRoomSchema = z.object({
   roomId: roomIdSchema,
 });
@@ -30,6 +36,9 @@ export const lobbyPlayBotSchema = z.object({
 export const gameShootSchema = z.object({
   matchId: z.uuid(),
   target: shotTargetSchema,
+  // The turn the click was meant for, from the last game:updates or game:snapshot (#78): a shot
+  // for a turn that is over is refused, so it can't fire into the turn after a timeout
+  turn: turnNumberSchema,
 });
 
 // Ordered public updates emitted by the game engine, broadcast to both players
@@ -37,6 +46,14 @@ export const gameUpdatesSchema = z
   .object({
     matchId: z.uuid(),
     updates: z.array(gameUpdateSchema).min(1).readonly(),
+    // The time the batch's last turn_start has, at the moment of sending (#78); null when the
+    // batch ends the match. Relative, so a client counts it down from when it arrives.
+    turnRemainingMs: durationMsSchema.nullable(),
+    // The server shot for the player on turn, at themselves, because their time ran out
+    timedOut: z.boolean(),
+    // The number of the batch's last turn_start, to send back with game:shoot; null when the batch
+    // ends the match
+    turn: turnNumberSchema.nullable(),
   })
   .readonly();
 
@@ -45,6 +62,11 @@ export const gameSnapshotSchema = z
   .object({
     matchId: z.uuid(),
     snapshot: matchSnapshotSchema,
+    // The running turn's time left; null for an ended match, and while the match is paused because
+    // a player is away
+    turnRemainingMs: durationMsSchema.nullable(),
+    // The current turn's number, to send back with game:shoot; null for an ended match
+    turn: turnNumberSchema.nullable(),
   })
   .readonly();
 
@@ -56,6 +78,7 @@ export const gameErrorCodeSchema = z.enum([
   // the gateway's (#56)
   "ACTOR_NOT_IN_MATCH",
   "MATCH_PAUSED", // until the player who dropped reconnects (#25)
+  "TURN_OVER", // the shot named a turn that is over (#78)
 ]);
 
 // A refused game action, sent strictly to the sender only with no exceptions; nothing changed.
@@ -69,13 +92,17 @@ export const gameErrorSchema = z.object({
 export const gamePlayerDisconnectedSchema = z.object({
   matchId: z.uuid(),
   userId: z.uuid(),
-  deadline: z.iso.datetime(),
+  // The player's away time left, at the moment of sending: every drop draws from one budget per
+  // match (#78). Relative, so a client counts it down from when it arrives, whatever its clock says.
+  remainingMs: durationMsSchema,
 });
 
 // A new socket of that user took the seat back; the match goes on
 export const gamePlayerReconnectedSchema = z.object({
   matchId: z.uuid(),
   userId: z.uuid(),
+  // The clock resumed with the time it had left; null while another player is still away
+  turnRemainingMs: durationMsSchema.nullable(),
 });
 
 // Longest chat message, counted after trimming

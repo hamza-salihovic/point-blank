@@ -1,4 +1,4 @@
-import type { INestApplication } from "@nestjs/common";
+import { Logger, type INestApplication } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { Test } from "@nestjs/testing";
 import {
@@ -8,7 +8,6 @@ import {
   gameUpdatesSchema,
   runningMatchSnapshotSchema,
   type GameErrorCode,
-  type GameErrorPayload,
   type GamePlayerDisconnectedPayload,
   type GamePlayerReconnectedPayload,
   type GameSnapshotPayload,
@@ -22,13 +21,16 @@ import {
 } from "@pointblank/shared";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { lastTurn, shoot, shotRefused } from "../../test/game-shots";
 import { scriptedDealer } from "../../test/scripted-dealer";
 import { listen, settle, TestPlayer } from "../../test/socket-client";
 import { AUTH_COOKIE } from "../auth/auth-cookie";
 import { GameEngine, MAX_SEED, RandomDealer, type Dealer } from "./engine";
+import { GameGateway } from "./game.gateway";
 import { GameModule } from "./game.module";
+import { GameService } from "./game.service";
 import { DEALER_FACTORY, type DealerFactory } from "./game.tokens";
-import { RECONNECT_GRACE_MS } from "./reconnect-grace";
+import { MATCH_CLOCK, MatchClock, type MatchClockConfig } from "./match-clock";
 
 // Real Socket.IO server and clients: a fresh GameModule app per test, so rooms never leak between tests
 let app: INestApplication;
@@ -42,17 +44,20 @@ function scripted(loadouts: Shell[][], starter: 0 | 1 = 0): DealerFactory {
   return () => scriptedDealer(loadouts, starter);
 }
 
-// A short grace period, so tests stay fast
-const TEST_RECONNECT_GRACE_MS = 150;
+// A short away budget, so tests stay fast, and a turn clock long enough that it never fires
+// unless a test shortens it
+const TEST_CLOCK: MatchClockConfig = { turnMs: 10_000, roundHeadStartMs: 2_000, awayBudgetMs: 150, minAwayChargeMs: 0 };
+const TEST_AWAY_BUDGET_MS = TEST_CLOCK.awayBudgetMs;
 
 type StartAppOptions = {
   dealerFactory?: DealerFactory;
+  clock?: MatchClockConfig;
 };
 
 async function startApp(options: StartAppOptions = {}): Promise<void> {
   let builder = Test.createTestingModule({ imports: [GameModule] })
-    .overrideProvider(RECONNECT_GRACE_MS)
-    .useValue(TEST_RECONNECT_GRACE_MS);
+    .overrideProvider(MATCH_CLOCK)
+    .useValue(options.clock ?? TEST_CLOCK);
   if (options.dealerFactory) {
     builder = builder.overrideProvider(DEALER_FACTORY).useValue(options.dealerFactory);
   }
@@ -91,15 +96,6 @@ function refused(player: TestPlayer, event: string, roomId: string) {
 async function restartApp(options: StartAppOptions = {}): Promise<void> {
   await app.close();
   await startApp(options);
-}
-
-// Resolves with the next updates batch the shooter gets
-function shoot(player: TestPlayer, matchId: string, target: ShotTarget) {
-  return player.send<GameUpdatesPayload>("game:shoot", { matchId, target }, "game:updates");
-}
-
-function shotRefused(player: TestPlayer, payload: unknown) {
-  return player.send<GameErrorPayload>("game:shoot", payload, "game:error");
 }
 
 // A game:error with this code; clients branch on the code, so its message may be reworded
@@ -167,6 +163,41 @@ async function startMatch(roomId = "room-1") {
     updatesForA,
     updatesForB,
   };
+}
+
+function endsMatch(payload: GameUpdatesPayload): boolean {
+  return payload.updates.at(-1)?.type === "match_end";
+}
+
+// Record every attempted batch and fail the first matching send, as a failing adapter would.
+// Spy on the instance because Nest's adapter brings its own copy of the Server class.
+function failFirstBroadcastWhere(matches: (payload: GameUpdatesPayload) => boolean): GameUpdatesPayload[] {
+  const { server } = app.get(GameGateway);
+  const sent: GameUpdatesPayload[] = [];
+  const to = server.to.bind(server);
+  let failed = false;
+  vi.spyOn(server, "to").mockImplementation((room) => {
+    const operator = to(room);
+    return new Proxy(operator, {
+      get(target, key, receiver) {
+        if (key !== "emit") {
+          return Reflect.get(target, key, receiver);
+        }
+        return (event: string, ...args: unknown[]) => {
+          if (event === "game:updates") {
+            const payload = args[0] as GameUpdatesPayload;
+            sent.push(payload);
+            if (!failed && matches(payload)) {
+              failed = true;
+              throw new Error("broadcast boom");
+            }
+          }
+          return target.emit(event, ...args);
+        };
+      },
+    });
+  });
+  return sent;
 }
 
 // Asserts that no private engine properties (hidden shell order or seed) appear anywhere in a payload
@@ -421,7 +452,7 @@ describe("match start", () => {
     const { aId, bId, updatesForA } = await startMatch();
 
     expect(gameUpdatesSchema.safeParse(updatesForA).success).toBe(true);
-    expect(Object.keys(updatesForA).sort()).toEqual(["matchId", "updates"]);
+    expect(Object.keys(updatesForA).sort()).toEqual(["matchId", "timedOut", "turn", "turnRemainingMs", "updates"]);
     expect(updatesForA.matchId).toMatch(UUID);
     expect(updatesForA.updates).toHaveLength(4);
     expect(updatesForA.updates.map((u) => u.type)).toEqual([
@@ -605,7 +636,7 @@ describe("leaving", () => {
     await expect(createRoom(b, "room-1")).resolves.toBeDefined();
   });
 
-  it("mid-match: the player who stayed wins by forfeit after the grace period", async () => {
+  it("the remaining player wins by forfeit when the opponent's away budget runs out", async () => {
     const { a, b, aId, bId, matchId } = await startMatch();
     const mark = a.received.length;
 
@@ -616,6 +647,9 @@ describe("leaving", () => {
     expect(gameUpdatesSchema.safeParse(payload).success).toBe(true);
     expect(payload).toEqual({
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         {
           type: "match_end",
@@ -636,6 +670,9 @@ describe("leaving", () => {
 
     await expect(ended).resolves.toEqual({
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         {
           type: "match_end",
@@ -722,6 +759,9 @@ describe("lobby:leave_room", () => {
     expect(gameUpdatesSchema.safeParse(payload).success).toBe(true);
     expect(payload).toEqual({
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         {
           type: "match_end",
@@ -732,6 +772,21 @@ describe("lobby:leave_room", () => {
     await settle();
     expect(a.eventsSince(marks[0])).toEqual(["game:updates"]);
     expect(b.eventsSince(marks[1])).toEqual(["lobby:room_left"]);
+  });
+
+  it("acknowledges a leave even if broadcasting the forfeit fails", async () => {
+    const { a, b, aId, matchId } = await startMatch();
+    const sent = failFirstBroadcastWhere(endsMatch);
+    const mark = b.received.length;
+
+    b.emit("lobby:leave_room", { roomId: "room-1" });
+    const reply = await b.waitFor(() => b.received[mark], "the result of leaving");
+
+    expect(reply).toEqual({ event: "lobby:room_left", payload: { roomId: "room-1" } });
+    expect(sent, "only the forfeit, even if the room never heard it").toMatchObject([
+      { matchId, updates: [{ type: "match_end", result: { kind: "forfeit", winnerId: aId } }] },
+    ]);
+    await expectRoomClosed(a, b);
   });
 
   it("mid-match: closes the room, so both players may sit down again", async () => {
@@ -856,10 +911,8 @@ describe("one user in several tabs", () => {
     const resumed = other.next<GamePlayerReconnectedPayload>("game:player_reconnected");
     active.disconnect();
 
-    await expect(resumed).resolves.toEqual({ matchId, userId: activeId });
-    for (let waited = 0; lateTab.received.length < 2 && waited < 1000; waited += 10) {
-      await settle(10);
-    }
+    await expect(resumed).resolves.toEqual({ matchId, userId: activeId, turnRemainingMs: expect.any(Number) });
+    await lateTab.waitFor(() => lateTab.received.length >= 2, "the snapshot and game:player_reconnected");
 
     const expectedSnapshot: RunningMatchSnapshot = {
       status: "running",
@@ -874,8 +927,14 @@ describe("one user in several tabs", () => {
     };
     expect(gameSnapshotSchema.safeParse(lateTab.received[0].payload).success).toBe(true);
     expect(lateTab.received).toEqual([
-      { event: "game:snapshot", payload: { matchId, snapshot: expectedSnapshot } },
-      { event: "game:player_reconnected", payload: { matchId, userId: activeId } },
+      {
+        event: "game:snapshot",
+        payload: { matchId, snapshot: expectedSnapshot, turn: expect.any(Number), turnRemainingMs: expect.any(Number) },
+      },
+      {
+        event: "game:player_reconnected",
+        payload: { matchId, userId: activeId, turnRemainingMs: expect.any(Number) },
+      },
     ]);
     const snapshotPayload = lateTab.received[0].payload as GameSnapshotPayload;
     expect(Object.keys(snapshotPayload.snapshot).sort()).toEqual(
@@ -890,7 +949,7 @@ describe("one user in several tabs", () => {
       type: "shot_outcome",
       shooterId: activeId,
     });
-    await settle(TEST_RECONNECT_GRACE_MS * 2);
+    await settle(TEST_AWAY_BUDGET_MS * 2);
     expect(
       other.received.some(
         (r) =>
@@ -943,7 +1002,7 @@ describe("game:shoot", () => {
   // hears anything
   async function expectRefused(
     player: TestPlayer,
-    payload: unknown,
+    payload: object,
     code: GameErrorCode,
     others: TestPlayer[],
   ) {
@@ -969,12 +1028,15 @@ describe("game:shoot", () => {
     expect(gameUpdatesSchema.safeParse(forA).success).toBe(true);
     expect(forA).toEqual({
       matchId,
+      turn: expect.any(Number),
+      turnRemainingMs: expect.any(Number),
+      timedOut: false,
       updates: [
         { type: "shot_outcome", shooterId: aId, targetId: bId, shell: "live", targetHp: 2 },
         { type: "turn_start", playerId: bId },
       ],
     });
-    expect(Object.keys(forA).sort()).toEqual(["matchId", "updates"]);
+    expect(Object.keys(forA).sort()).toEqual(["matchId", "timedOut", "turn", "turnRemainingMs", "updates"]);
     expect(Object.keys(forA.updates[0]).sort()).toEqual([
       "shell",
       "shooterId",
@@ -994,6 +1056,9 @@ describe("game:shoot", () => {
 
     expect(batch).toEqual({
       matchId,
+      turn: expect.any(Number),
+      turnRemainingMs: expect.any(Number),
+      timedOut: false,
       updates: [
         { type: "shot_outcome", shooterId: aId, targetId: aId, shell: "blank", targetHp: 3 },
         { type: "turn_start", playerId: aId },
@@ -1019,6 +1084,9 @@ describe("game:shoot", () => {
 
     expect(batch).toEqual({
       matchId,
+      turn: expect.any(Number),
+      turnRemainingMs: expect.any(Number),
+      timedOut: false,
       updates: [
         { type: "shot_outcome", shooterId: aId, targetId: bId, shell: "blank", targetHp: 3 },
         { type: "turn_start", playerId: bId },
@@ -1079,7 +1147,7 @@ describe("game:shoot", () => {
 
       await expectRefused(
         outsider,
-        { matchId, target: "opponent" },
+        { matchId, target: "opponent", turn: 1 },
         "ACTOR_NOT_IN_MATCH",
         [a, b],
       );
@@ -1092,7 +1160,7 @@ describe("game:shoot", () => {
 
       await expectRefused(
         idleTab,
-        { matchId, target: "opponent" },
+        { matchId, target: "opponent", turn: 1 },
         "ACTOR_NOT_IN_MATCH",
         [a, b],
       );
@@ -1124,7 +1192,10 @@ describe("game:shoot", () => {
       { matchId: "12345678-1234-4234-7234-123456789abc", target: "self" },
     ],
     ["an unknown target", { matchId: randomUUID(), target: "ceiling" }],
-  ])("answers %s with an exception and changes nothing", async (_case, payload) => {
+    ["no turn", { matchId: randomUUID(), target: "self", turn: undefined }],
+    ["a turn of 0", { matchId: randomUUID(), target: "self", turn: 0 }],
+  ])("answers %s with an exception and changes nothing", async (_case, input) => {
+    const payload = input === undefined ? undefined : { turn: 1, ...input };
     const { a, b } = await startMatch();
     await settle(20);
     const marks = [a.received.length, b.received.length];
@@ -1146,6 +1217,9 @@ describe("rounds and match end", () => {
     const roundOneEnd = await winRound(a, b, matchId);
     expect(roundOneEnd).toEqual({
       matchId,
+      turn: expect.any(Number),
+      turnRemainingMs: expect.any(Number),
+      timedOut: false,
       updates: [
         { type: "shot_outcome", shooterId: aId, targetId: bId, shell: "live", targetHp: 0 },
         { type: "round_end", winnerId: aId },
@@ -1158,6 +1232,9 @@ describe("rounds and match end", () => {
     const roundTwoEnd = await winRound(b, a, matchId);
     expect(roundTwoEnd).toEqual({
       matchId,
+      turn: expect.any(Number),
+      turnRemainingMs: expect.any(Number),
+      timedOut: false,
       updates: [
         { type: "shot_outcome", shooterId: bId, targetId: aId, shell: "live", targetHp: 0 },
         { type: "round_end", winnerId: bId },
@@ -1182,6 +1259,9 @@ describe("rounds and match end", () => {
     expect(gameUpdatesSchema.safeParse(finalForA).success).toBe(true);
     expect(finalForA).toEqual({
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         { type: "shot_outcome", shooterId: aId, targetId: bId, shell: "live", targetHp: 0 },
         { type: "round_end", winnerId: aId },
@@ -1203,6 +1283,59 @@ describe("rounds and match end", () => {
       gameError("ACTOR_NOT_IN_MATCH"),
     );
     await expectRoomClosed(a, b);
+  });
+
+  it("a failed mid-match shot broadcast terminates the match before the unseen turn can time out", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0) });
+    const { a, b, matchId } = await startMatch();
+    const sent = failFirstBroadcastWhere((payload) => !endsMatch(payload));
+
+    const [forA, forB] = await Promise.all([
+      shoot(a, matchId, "opponent"),
+      b.next<GameUpdatesPayload>("game:updates"),
+    ]);
+
+    expect(sent[0]).toMatchObject({ turn: 2, timedOut: false });
+    expect(forA).toEqual({
+      matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
+      updates: [{ type: "match_end", result: { kind: "terminated", reason: "server_error" } }],
+    });
+    expect(forB).toEqual(forA);
+    await expectRoomClosed(a, b);
+  });
+
+  it("a winning shot the room never heard still closes the room, and is not also terminated", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0) });
+    const { a, b, aId, bId, matchId } = await startMatch();
+    await winRound(a, b, matchId); // round 2: b opens
+    await play(b, a, matchId, "self"); // b 2 HP
+    await play(a, b, matchId, "opponent"); // b 1 HP
+    await play(b, a, matchId, "opponent"); // a 2 HP, a's turn
+    const sent = failFirstBroadcastWhere(endsMatch);
+
+    a.emit("game:shoot", { matchId, target: "opponent", turn: lastTurn(a) });
+    await vi.waitFor(() => expect(sent.some(endsMatch)).toBe(true), { timeout: 2000 });
+    await expectRoomClosed(a, b);
+
+    expect(sent.filter(endsMatch), "a's win, and no server_error for it").toEqual([
+      {
+        matchId,
+        turn: null,
+        turnRemainingMs: null,
+        timedOut: false,
+        updates: [
+          { type: "shot_outcome", shooterId: aId, targetId: bId, shell: "live", targetHp: 0 },
+          { type: "round_end", winnerId: aId },
+          {
+            type: "match_end",
+            result: { kind: "completed", winnerId: aId, roundWins: { [aId]: 2, [bId]: 0 } },
+          },
+        ],
+      },
+    ]);
   });
 
   it("terminates with server_error and closes the room when the dealer throws during a shot", async () => {
@@ -1231,6 +1364,9 @@ describe("rounds and match end", () => {
     expect(gameUpdatesSchema.safeParse(forA).success).toBe(true);
     expect(forA).toEqual({
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         {
           type: "match_end",
@@ -1243,7 +1379,19 @@ describe("rounds and match end", () => {
   });
 });
 
-describe("reconnect grace period", () => {
+// The turn time a payload says is left, failing the test when the clock is stopped or frozen
+function requireTurnRemainingMs(payload: { turnRemainingMs: number | null }): number {
+  if (payload.turnRemainingMs === null) {
+    throw new Error("Expected turnRemainingMs");
+  }
+  return payload.turnRemainingMs;
+}
+
+describe("away budget", () => {
+  // An away budget no test outlasts, for tests that take steps while a player is away: the
+  // 150 ms of TEST_CLOCK could run out between two of them on a slow runner
+  const PATIENT_CLOCK: MatchClockConfig = { ...TEST_CLOCK, awayBudgetMs: 10_000 };
+
   function disconnected(player: TestPlayer) {
     return player.next<GamePlayerDisconnectedPayload>("game:player_disconnected");
   }
@@ -1255,13 +1403,30 @@ describe("reconnect grace period", () => {
     const heard = stayer.next<GamePlayerReconnectedPayload>("game:player_reconnected");
     const player = await connect(userId);
     const payload = await heard;
-    for (let waited = 0; player.received.length < 2 && waited < 1000; waited += 10) {
-      await settle(10);
-    }
+    await player.waitFor(() => player.received.length >= 2, "the snapshot and game:player_reconnected");
     return { player, payload };
   }
 
+  // `leaver` drops with no away time left: `stayer` wins by forfeit at once, with no pause
+  // announced first
+  async function expectForfeitWithoutPause(
+    stayer: TestPlayer,
+    leaver: TestPlayer,
+    matchId: string,
+    winnerId: string,
+  ) {
+    const mark = stayer.received.length;
+    const ended = stayer.next<GameUpdatesPayload>("game:updates");
+    leaver.disconnect();
+    await expect(ended).resolves.toMatchObject({
+      matchId,
+      updates: [{ type: "match_end", result: { kind: "forfeit", winnerId } }],
+    });
+    expect(stayer.eventsSince(mark), "no pause first").not.toContain("game:player_disconnected");
+  }
+
   it("a lost connection mid-match pauses the match and tells the room", async () => {
+    await restartApp({ clock: PATIENT_CLOCK });
     const { a, b, bId, matchId } = await startMatch();
     const mark = a.received.length;
 
@@ -1271,14 +1436,13 @@ describe("reconnect grace period", () => {
     const payload = await paused;
     expect(gamePlayerDisconnectedSchema.safeParse(payload).success).toBe(true);
     expect(payload).toMatchObject({ matchId, userId: bId });
-    const left = Date.parse(payload.deadline) - Date.now();
-    expect(left).toBeGreaterThan(0);
-    expect(left).toBeLessThanOrEqual(TEST_RECONNECT_GRACE_MS);
-    await settle(TEST_RECONNECT_GRACE_MS / 3);
+    expect(payload.remainingMs, "the whole budget").toBe(PATIENT_CLOCK.awayBudgetMs);
+    await settle();
     expect(a.eventsSince(mark)).toEqual(["game:player_disconnected"]);
   });
 
   it("refuses shots while paused, telling only the sender", async () => {
+    await restartApp({ clock: PATIENT_CLOCK });
     const { a, b, matchId } = await startMatch();
     const paused = disconnected(a);
     b.disconnect();
@@ -1301,6 +1465,7 @@ describe("reconnect grace period", () => {
     const { a, b, aId, bId, matchId } = await startMatch();
     await winRound(a, b, matchId);
     const mark = a.received.length;
+    const logs = vi.spyOn(Logger.prototype, "log");
 
     const ended = a.next<GameUpdatesPayload>("game:updates");
     b.disconnect();
@@ -1309,6 +1474,9 @@ describe("reconnect grace period", () => {
     expect(gameUpdatesSchema.safeParse(payload).success).toBe(true);
     expect(payload).toEqual({
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         {
           type: "match_end",
@@ -1317,11 +1485,14 @@ describe("reconnect grace period", () => {
       ],
     });
     expect(a.eventsSince(mark)).toEqual(["game:player_disconnected", "game:updates"]);
+    expect(logs, "the budget forfeit is logged apart from a leave").toHaveBeenCalledWith(
+      `Match ${matchId} in room room-1: ${bId} ran out of away time`,
+    );
     await expect(createRoom(a, "room-1")).resolves.toBeDefined();
   });
 
   it("a new socket of the same user takes the seat back and resumes with game:snapshot", async () => {
-    await restartApp({ dealerFactory: scripted([["live", "blank", "blank", "blank"]], 0) });
+    await restartApp({ dealerFactory: scripted([["live", "blank", "blank", "blank"]], 0), clock: PATIENT_CLOCK });
     const { a, b, aId, bId, matchId } = await startMatch();
     await play(a, b, matchId, "opponent");
     const paused = disconnected(a);
@@ -1331,7 +1502,7 @@ describe("reconnect grace period", () => {
     const { player: b2, payload } = await reconnect(a, bId);
 
     expect(gamePlayerReconnectedSchema.safeParse(payload).success).toBe(true);
-    expect(payload).toEqual({ matchId, userId: bId });
+    expect(payload).toEqual({ matchId, userId: bId, turnRemainingMs: expect.any(Number) });
 
     const expectedSnapshot: RunningMatchSnapshot = {
       status: "running",
@@ -1346,7 +1517,10 @@ describe("reconnect grace period", () => {
     };
     // The returning socket first gets the snapshot, then hears the room's news like everyone else
     expect(b2.received).toEqual([
-      { event: "game:snapshot", payload: { matchId, snapshot: expectedSnapshot } },
+      {
+        event: "game:snapshot",
+        payload: { matchId, snapshot: expectedSnapshot, turn: expect.any(Number), turnRemainingMs: expect.any(Number) },
+      },
       { event: "game:player_reconnected", payload },
     ]);
     const snapshotPayload = b2.received[0].payload as GameSnapshotPayload;
@@ -1362,23 +1536,18 @@ describe("reconnect grace period", () => {
     await expect(forA).resolves.toEqual(batch);
     expect(batch).toEqual({
       matchId,
+      turn: expect.any(Number),
+      turnRemainingMs: expect.any(Number),
+      timedOut: false,
       updates: [
         { type: "shot_outcome", shooterId: bId, targetId: aId, shell: "blank", targetHp: 3 },
         { type: "turn_start", playerId: aId },
       ],
     });
-    await settle(TEST_RECONNECT_GRACE_MS * 2);
-    expect(
-      a.received.some(
-        (r) =>
-          r.event === "game:updates" &&
-          (r.payload as GameUpdatesPayload).updates.some((u) => u.type === "match_end"),
-      ),
-    ).toBe(false);
   });
 
   it("reconnecting in round 2 resumes the new round", async () => {
-    await restartApp({ dealerFactory: scripted([sixLive], 0) });
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock: PATIENT_CLOCK });
     const { a, b, aId, bId, matchId } = await startMatch();
     await winRound(a, b, matchId);
     const paused = disconnected(a);
@@ -1391,6 +1560,8 @@ describe("reconnect grace period", () => {
       event: "game:snapshot",
       payload: {
         matchId,
+        turn: expect.any(Number),
+        turnRemainingMs: expect.any(Number),
         snapshot: {
           status: "running",
           players: [aId, bId],
@@ -1415,6 +1586,7 @@ describe("reconnect grace period", () => {
   });
 
   it("the returning socket owns the seat", async () => {
+    await restartApp({ clock: PATIENT_CLOCK });
     const { a, b, aId, bId, matchId } = await startMatch();
     const paused = disconnected(a);
     b.disconnect();
@@ -1428,6 +1600,9 @@ describe("reconnect grace period", () => {
 
     await expect(ended).resolves.toEqual({
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         {
           type: "match_end",
@@ -1450,27 +1625,73 @@ describe("reconnect grace period", () => {
     await expect(createRoom(late, "room-1")).resolves.toBeDefined();
   });
 
-  it("both players away: the first deadline ends the match, and the second seat never comes back", async () => {
-    const { a, b, bId } = await startMatch();
-
-    a.disconnect();
-    await settle(TEST_RECONNECT_GRACE_MS * 0.6);
+  it("a reconnect at the away deadline forfeits before reseating, even with the timer pending", async () => {
+    await restartApp({ clock: PATIENT_CLOCK });
+    const time = vi.spyOn(performance, "now").mockReturnValue(0);
+    const { a, b, aId, bId } = await startMatch();
+    const paused = disconnected(a);
     b.disconnect();
-    // a's deadline passes and ends the match while b's grace period is still running
-    await settle(TEST_RECONNECT_GRACE_MS * 0.5);
+    await paused;
 
-    // The room closed, so its id takes a new match; then b's user comes back before b's old deadline
+    // Move only the server's clock. The real away timer has not fired.
+    time.mockReturnValue(10_000);
+    const ended = a.next<GameUpdatesPayload>("game:updates");
+    const late = await connect(bId);
+    await expect(ended).resolves.toMatchObject({
+      updates: [{ type: "match_end", result: { kind: "forfeit", winnerId: aId } }],
+    });
+    await expectRoomClosed(a, late);
+    expect(late.eventsSince(0)).not.toContain("game:snapshot");
+    expect(late.eventsSince(0)).not.toContain("game:player_reconnected");
+  });
+
+  it("leaving after the other player's away deadline cannot give that player the win", async () => {
+    await restartApp({ clock: PATIENT_CLOCK });
+    const time = vi.spyOn(performance, "now").mockReturnValue(0);
+    const { a, b, aId } = await startMatch();
+    const paused = disconnected(a);
+    b.disconnect();
+    await paused;
+
+    time.mockReturnValue(10_001);
+    const mark = a.received.length;
+    a.emit("lobby:leave_room", { roomId: "room-1" });
+    const first = await a.waitFor(() => a.received[mark], "the result of leaving");
+    expect(first).toMatchObject({
+      event: "game:updates",
+      payload: { updates: [{ type: "match_end", result: { kind: "forfeit", winnerId: aId } }] },
+    });
+  });
+
+  it("both players away: the first deadline ends the match, and the second seat never comes back", async () => {
+    // a's one quick return costs nearly the whole budget, so a's next drop runs out long before b's
+    await restartApp({ clock: { ...PATIENT_CLOCK, minAwayChargeMs: 9_900 } });
+    const { a, b, aId, bId } = await startMatch();
+    const aAway = disconnected(b);
+    a.disconnect();
+    await aAway;
+    const { player: a2 } = await reconnect(b, aId);
+    const logs = vi.spyOn(Logger.prototype, "log");
+
+    const aAgain = disconnected(b);
+    a2.disconnect();
+    await aAgain; // 100 ms left for a
+    b.disconnect(); // the whole budget for b
+    await vi.waitFor(() => expect(logs).toHaveBeenCalledWith("Room room-1 closed"), { timeout: 2000 });
+
+    // The room's id takes a new match; then b's user comes back, long before b's old deadline
     const next = await startMatch("room-1");
     const marks = [next.a.received.length, next.b.received.length];
     const late = await connect(bId);
-    await settle(TEST_RECONNECT_GRACE_MS);
+    await settle();
 
     expect(late.eventsSince(0)).toEqual([]);
     expect(next.a.eventsSince(marks[0])).toEqual([]);
     expect(next.b.eventsSince(marks[1])).toEqual([]);
   });
 
-  it("the stayer leaving while the other is away forfeits at once, and the grace period ends with it", async () => {
+  it("leaving while the opponent is away forfeits immediately and closes the room", async () => {
+    await restartApp({ clock: PATIENT_CLOCK });
     const { a, b, bId } = await startMatch();
     const paused = disconnected(a);
     b.disconnect();
@@ -1479,7 +1700,7 @@ describe("reconnect grace period", () => {
 
     await a.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
     const late = await connect(bId);
-    await settle(TEST_RECONNECT_GRACE_MS * 2);
+    await settle();
 
     // The away player wins; the leaver hears only room_left
     expect(a.eventsSince(mark)).toEqual(["lobby:room_left"]);
@@ -1489,6 +1710,7 @@ describe("reconnect grace period", () => {
   });
 
   it("a returning socket hears that the other player is still away, with their deadline", async () => {
+    await restartApp({ clock: PATIENT_CLOCK });
     const { a, b, aId, matchId } = await startMatch();
     const bAway = disconnected(a);
     b.disconnect();
@@ -1497,9 +1719,7 @@ describe("reconnect grace period", () => {
     a.disconnect();
     await settle(20);
     const a2 = await connect(aId);
-    for (let waited = 0; a2.received.length < 3 && waited < 1000; waited += 10) {
-      await settle(10);
-    }
+    await a2.waitFor(() => a2.received.length >= 3, "the snapshot and both announcements");
 
     expect(a2.received.map((r) => r.event)).toEqual([
       "game:snapshot",
@@ -1507,40 +1727,100 @@ describe("reconnect grace period", () => {
       "game:player_reconnected",
     ]);
     expect(gameSnapshotSchema.safeParse(a2.received[0].payload).success).toBe(true);
-    // The same deadline the room heard when b dropped, so a countdown stays honest
-    expect(a2.received[1].payload).toEqual(bPayload);
+    // b's time left now, not what the room heard when b dropped: a countdown stays honest
+    const replayed = a2.received[1].payload as GamePlayerDisconnectedPayload;
+    expect(replayed).toMatchObject({ matchId, userId: bPayload.userId });
+    expect(replayed.remainingMs, "less than at the drop").toBeLessThan(bPayload.remainingMs);
+    expect(replayed.remainingMs).toBeGreaterThan(0);
     await expect(shotRefused(a2, { matchId, target: "self" })).resolves.toEqual(
       gameError("MATCH_PAUSED"),
     );
   });
 
-  it("dropping again starts a fresh grace period", async () => {
-    const { a, b, bId } = await startMatch();
+  it("while the other player is still away, a returning player sees no deadline", async () => {
+    await restartApp({ clock: PATIENT_CLOCK });
+    const { a, b, aId } = await startMatch();
+    const bAway = disconnected(a);
+    b.disconnect();
+    await bAway;
+    a.disconnect();
+    await settle(20);
+
+    const a2 = await connect(aId);
+    await a2.waitFor(() => a2.received.length >= 3, "the snapshot and both announcements");
+
+    const [snapshot, , reconnected] = a2.received;
+    expect((snapshot.payload as GameSnapshotPayload).turnRemainingMs, "snapshot").toBeNull();
+    expect(reconnected.event).toBe("game:player_reconnected");
+    expect((reconnected.payload as GamePlayerReconnectedPayload).turnRemainingMs, "reconnected").toBeNull();
+  });
+
+  it("a stand-in takeover neither freezes the clock nor uses the budget", async () => {
+    // Any pass through the away budget would cost at least this much of it
+    const clock = { ...PATIENT_CLOCK, minAwayChargeMs: 1_000 };
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock });
+    const { a, b, aId, matchId } = await startMatch();
+    const shot = requireTurnRemainingMs(await play(a, b, matchId, "opponent"));
+    const lateTab = await connect(aId);
+    await settle(20);
+
+    const resumed = b.next<GamePlayerReconnectedPayload>("game:player_reconnected");
+    a.disconnect();
+    expect(requireTurnRemainingMs(await resumed), "the clock kept running, no fresh turn").toBeLessThan(shot);
+
+    const announced = disconnected(b);
+    lateTab.disconnect();
+    expect((await announced).remainingMs, "the full budget").toBe(clock.awayBudgetMs);
+  });
+
+  it("a stand-in sees the timeout resolved before its snapshot at the turn deadline", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0) });
+    const time = vi.spyOn(performance, "now").mockReturnValue(0);
+    const { a, aId, bId } = await startMatch();
+    const tab = await connect(aId);
+
+    time.mockReturnValue(12_000);
+    const snapshot = tab.next<GameSnapshotPayload>("game:snapshot");
+    a.disconnect();
+    await expect(snapshot).resolves.toMatchObject({
+      turn: 2,
+      turnRemainingMs: 10_000,
+      snapshot: { turnId: bId, hp: { [aId]: 2 } },
+    });
+  });
+
+  it("a drop with no away time left forfeits at once, without pausing the match", async () => {
+    // Every drop costs the whole budget, so one quick drop and return uses it up
+    await restartApp({ clock: { ...PATIENT_CLOCK, minAwayChargeMs: PATIENT_CLOCK.awayBudgetMs } });
+    const { a, b, aId, bId, matchId } = await startMatch();
     const first = disconnected(a);
     b.disconnect();
-    const firstDeadline = Date.parse((await first).deadline);
+    await first;
+    const { player: b2 } = await reconnect(a, bId);
 
-    await settle(TEST_RECONNECT_GRACE_MS / 2);
-    const reconnected = a.next("game:player_reconnected");
-    const b2 = await connect(bId);
-    await reconnected;
-    const second = disconnected(a);
-    b2.disconnect();
-    const secondDeadline = Date.parse((await second).deadline);
-    const mark = a.received.length;
+    await expectForfeitWithoutPause(a, b2, matchId, aId);
+  });
 
-    expect(secondDeadline).toBeGreaterThan(firstDeadline);
-    // Subscribe before waiting so a slow worker cannot miss the forfeit batch
-    const ended = a.next<GameUpdatesPayload>("game:updates");
-    // The first drop's deadline passes without a forfeit
-    await settle(TEST_RECONNECT_GRACE_MS * 0.8);
-    expect(a.eventsSince(mark)).toEqual([]);
-    await expect(ended).resolves.toMatchObject({
-      updates: [{ type: "match_end", result: { kind: "forfeit" } }],
+  it("an error while starting the away timer ends the match with server_error", async () => {
+    const { a, b, matchId } = await startMatch();
+    vi.spyOn(MatchClock.prototype, "startAway").mockImplementation(() => {
+      throw new Error("away boom");
+    });
+
+    const terminated = a.next<GameUpdatesPayload>("game:updates");
+    b.disconnect();
+
+    await expect(terminated).resolves.toEqual({
+      matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
+      updates: [{ type: "match_end", result: { kind: "terminated", reason: "server_error" } }],
     });
   });
 
   it("notifies the opponent with server_error and closes the room if snapshot generation fails on reconnect", async () => {
+    await restartApp({ clock: PATIENT_CLOCK });
     const { a, b, bId, matchId } = await startMatch();
     const paused = disconnected(a);
     b.disconnect();
@@ -1559,6 +1839,9 @@ describe("reconnect grace period", () => {
     expect(gameUpdatesSchema.safeParse(payload).success).toBe(true);
     expect(payload).toEqual({
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         {
           type: "match_end",
@@ -1567,7 +1850,7 @@ describe("reconnect grace period", () => {
       ],
     });
 
-    await settle(TEST_RECONNECT_GRACE_MS * 2);
+    await settle();
     expect(a.eventsSince(markA)).toEqual(["game:updates"]);
     await expectRoomClosed(a, b2, "room-1");
   });
@@ -1594,6 +1877,9 @@ describe("reconnect grace period", () => {
 
     const expected: GameUpdatesPayload = {
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         {
           type: "match_end",
@@ -1605,7 +1891,7 @@ describe("reconnect grace period", () => {
     expect(payloadForB).toEqual(expected);
     expect(payloadForStandIn).toEqual(expected);
 
-    await settle(TEST_RECONNECT_GRACE_MS * 2);
+    await settle(TEST_AWAY_BUDGET_MS * 2);
     expect(b.eventsSince(markB)).toEqual(["game:updates"]);
     await expectRoomClosed(b, lateTab, "room-1");
   });
@@ -1618,6 +1904,7 @@ describe("reconnect grace period", () => {
     const forfeitSpy = vi.spyOn(GameEngine.prototype, "forfeit").mockImplementation(() => {
       throw new Error("forfeit boom");
     });
+    const logs = vi.spyOn(Logger.prototype, "log");
 
     const terminatedForA = a.next<GameUpdatesPayload>("game:updates");
     await b.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
@@ -1625,8 +1912,15 @@ describe("reconnect grace period", () => {
     forfeitSpy.mockRestore();
 
     expect(gameUpdatesSchema.safeParse(payload).success).toBe(true);
+    expect(
+      logs.mock.calls.filter(([message]) => message === "Room room-1 closed"),
+      "closed once, by the abort",
+    ).toHaveLength(1);
     expect(payload).toEqual({
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         {
           type: "match_end",
@@ -1635,12 +1929,12 @@ describe("reconnect grace period", () => {
       ],
     });
 
-    await settle(TEST_RECONNECT_GRACE_MS * 2);
+    await settle(TEST_AWAY_BUDGET_MS * 2);
     expect(a.eventsSince(markA)).toEqual(["game:updates"]);
     await expectRoomClosed(a, b, "room-1");
   });
 
-  it("notifies the remaining player with server_error and closes the room if forfeit throws on grace expiry", async () => {
+  it("sends server_error and closes the room if forfeit throws when the away budget runs out", async () => {
     const { a, b, matchId } = await startMatch();
     const paused = disconnected(a);
     b.disconnect();
@@ -1648,7 +1942,7 @@ describe("reconnect grace period", () => {
     const markA = a.received.length;
 
     const forfeitSpy = vi.spyOn(GameEngine.prototype, "forfeit").mockImplementation(() => {
-      throw new Error("grace forfeit boom");
+      throw new Error("away budget forfeit failed");
     });
 
     const terminatedForA = a.next<GameUpdatesPayload>("game:updates");
@@ -1658,6 +1952,9 @@ describe("reconnect grace period", () => {
     expect(gameUpdatesSchema.safeParse(payload).success).toBe(true);
     expect(payload).toEqual({
       matchId,
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
       updates: [
         {
           type: "match_end",
@@ -1666,8 +1963,397 @@ describe("reconnect grace period", () => {
       ],
     });
 
-    await settle(TEST_RECONNECT_GRACE_MS * 2);
+    await settle(TEST_AWAY_BUDGET_MS * 2);
     expect(a.eventsSince(markA)).toEqual(["game:updates"]);
     await expect(createRoom(a, "room-1")).resolves.toBeDefined();
+  });
+});
+
+describe("turn clock", () => {
+  it("the opening batch carries the first turn's time, the same for both players", async () => {
+    const { updatesForA, updatesForB } = await startMatch();
+
+    expect(updatesForA.timedOut, "timedOut").toBe(false);
+    expect(requireTurnRemainingMs(updatesForA)).toBeGreaterThan(0);
+    expect(updatesForB.turnRemainingMs, "same for both").toBe(updatesForA.turnRemainingMs);
+  });
+
+  it("the match-ending batch has no deadline", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0) });
+    const { a, b, matchId } = await startMatch();
+
+    await winRound(a, b, matchId);
+    await winRound(b, a, matchId);
+    const final = await winRound(a, b, matchId);
+
+    expect(final.updates.at(-1)?.type, "match over").toBe("match_end");
+    expect(final.turnRemainingMs).toBeNull();
+    expect(final.timedOut).toBe(false);
+  });
+
+  it("game:snapshot and game:player_reconnected carry the running deadline", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0) });
+    const { a, b, aId, matchId } = await startMatch();
+    const shotPayload = await play(a, b, matchId, "opponent"); // b's turn now
+    const shot = requireTurnRemainingMs(shotPayload);
+    const lateTab = await connect(aId);
+    await settle(20);
+
+    const resumed = b.next<GamePlayerReconnectedPayload>("game:player_reconnected");
+    a.disconnect();
+    await resumed;
+    await lateTab.waitFor(() => lateTab.received.length >= 2, "the snapshot and game:player_reconnected");
+
+    const [snapshot, reconnected] = lateTab.received;
+    expect(snapshot.event).toBe("game:snapshot");
+    const snapshotLeft = requireTurnRemainingMs(snapshot.payload as GameSnapshotPayload);
+    expect(snapshotLeft, "the running turn's time, no fresh turn").toBeLessThan(shot);
+    expect((snapshot.payload as GameSnapshotPayload).turn, "the snapshot's turn").toBe(shotPayload.turn);
+    expect(reconnected.event).toBe("game:player_reconnected");
+    expect(requireTurnRemainingMs(reconnected.payload as GamePlayerReconnectedPayload), "same as the snapshot").toBe(
+      snapshotLeft,
+    );
+  });
+});
+
+describe("turn timeouts", () => {
+  // A clock short enough that the tests can let it run out
+  const FAST_CLOCK: MatchClockConfig = { turnMs: 150, roundHeadStartMs: 0, awayBudgetMs: 150, minAwayChargeMs: 0 };
+  // For tests that need a few round trips inside one turn: room for a slow runner
+  const ROOMY_CLOCK: MatchClockConfig = { ...FAST_CLOCK, turnMs: 400 };
+
+  // Waits until `player` has received `count` game:updates batches after `mark`, and returns them
+  async function batches(player: TestPlayer, mark: number, count: number): Promise<GameUpdatesPayload[]> {
+    const since = () =>
+      player.received
+        .slice(mark)
+        .filter((r) => r.event === "game:updates")
+        .map((r) => r.payload as GameUpdatesPayload);
+    await player.waitFor(() => since().length >= count, `${count} game:updates batches`);
+    return since().slice(0, count);
+  }
+
+  // batches() for both players, for a test that plays a shot next: a player whose copy of the
+  // last batch is still on its way would send a turn that is over, or take that late batch for
+  // the next shot's. Returns a's batches.
+  async function bothBatches(
+    [a, b]: [TestPlayer, TestPlayer],
+    [markA, markB]: [number, number],
+    count: number,
+  ): Promise<GameUpdatesPayload[]> {
+    const [forA] = await Promise.all([batches(a, markA, count), batches(b, markB, count)]);
+    return forA;
+  }
+
+  function forfeitOf(loserId: string, winnerId: string) {
+    return {
+      updates: [
+        {
+          type: "match_end",
+          result: { kind: "forfeit", winnerId, roundWins: { [loserId]: 0, [winnerId]: 0 } },
+        },
+      ],
+      turn: null,
+      turnRemainingMs: null,
+      timedOut: false,
+    };
+  }
+
+  it("a timeout shoots the player on turn at themselves", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock: FAST_CLOCK });
+    const { a, b, aId, bId } = await startMatch();
+    const markA = a.received.length;
+    const markB = b.received.length;
+
+    const [forA] = await batches(a, markA, 1);
+    const [forB] = await batches(b, markB, 1);
+
+    expect(forB, "same batch for both").toEqual(forA);
+    expect(forA.timedOut).toBe(true);
+    expect(forA.updates).toEqual([
+      { type: "shot_outcome", shooterId: aId, targetId: aId, shell: "live", targetHp: 2 },
+      { type: "turn_start", playerId: bId },
+    ]);
+  });
+
+  it("a second timeout in a row forfeits, without firing", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock: FAST_CLOCK });
+    const { a, b, aId, bId } = await startMatch();
+    const mark = a.received.length;
+
+    const [aTimeout, bTimeout, ended] = await batches(a, mark, 3);
+
+    expect(aTimeout.timedOut, "a's timeout").toBe(true);
+    expect(aTimeout.updates[0]).toMatchObject({ shooterId: aId, targetId: aId });
+    expect(bTimeout.timedOut, "b's timeout").toBe(true);
+    expect(bTimeout.updates[0]).toMatchObject({ shooterId: bId, targetId: bId });
+    expect(ended).toMatchObject(forfeitOf(aId, bId));
+    expect(ended.updates, "no shot on the second timeout").toHaveLength(1);
+    await expectRoomClosed(a, b);
+  });
+
+  it("a timeout forfeit the room never heard still closes the room, and is not also terminated", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock: FAST_CLOCK });
+    const sent = failFirstBroadcastWhere(endsMatch);
+    const { a, b, aId, bId } = await startMatch();
+
+    await vi.waitFor(() => expect(sent.some(endsMatch)).toBe(true), { timeout: 2000 });
+    await expectRoomClosed(a, b);
+
+    expect(sent.filter(endsMatch), "the forfeit, and no server_error for a match a player won").toEqual([
+      expect.objectContaining(forfeitOf(aId, bId)),
+    ]);
+  });
+
+  it("a match-ending timeout shot the room never heard still closes the room, and is not also terminated", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 1), clock: ROOMY_CLOCK });
+    const sent = failFirstBroadcastWhere(endsMatch);
+    const { a, b, aId, bId, matchId } = await startMatch();
+    await winRound(b, a, matchId); // round 2: a opens
+    await play(a, b, matchId, "self"); // a 2 HP, and no timeouts in a row
+    await play(b, a, matchId, "opponent"); // a 1 HP, a's turn: the timeout shot kills a
+
+    await vi.waitFor(() => expect(sent.some(endsMatch)).toBe(true), { timeout: 2000 });
+    await expectRoomClosed(a, b);
+
+    expect(sent.filter(endsMatch), "b's win, and no server_error for it").toEqual([
+      {
+        matchId,
+        turn: null,
+        turnRemainingMs: null,
+        timedOut: true,
+        updates: [
+          { type: "shot_outcome", shooterId: aId, targetId: aId, shell: "live", targetHp: 0 },
+          { type: "round_end", winnerId: bId },
+          {
+            type: "match_end",
+            result: { kind: "completed", winnerId: bId, roundWins: { [aId]: 0, [bId]: 2 } },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("the opponent's shot between two timeouts does not reset the count", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock: ROOMY_CLOCK });
+    const { a, b, aId, bId, matchId } = await startMatch();
+    const marks: [number, number] = [a.received.length, b.received.length];
+
+    await bothBatches([a, b], marks, 1); // a times out, b's turn
+    await play(b, a, matchId, "opponent"); // a's turn again
+    const [, , ended] = await batches(a, marks[0], 3);
+
+    expect(ended).toMatchObject(forfeitOf(aId, bId));
+  });
+
+  it("a new round does not reset the count", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock: ROOMY_CLOCK });
+    const { a, b, aId, bId, matchId } = await startMatch();
+    await play(a, b, matchId, "self"); // a's own shot: a 2 HP, b's turn
+    await play(b, a, matchId, "opponent"); // a 1 HP, a's turn
+    const marks: [number, number] = [a.received.length, b.received.length];
+
+    const [roundEnd] = await bothBatches([a, b], marks, 1); // a times out on a live shell and loses round 1
+    expect(roundEnd.timedOut).toBe(true);
+    expect(roundEnd.updates.map((u) => u.type)).toContain("round_start");
+    await play(b, a, matchId, "opponent"); // round 2, b opens: a's turn
+    const [, , ended] = await batches(a, marks[0], 3); // a's timeout, b's shot, then a's second timeout
+
+    expect(ended).toMatchObject({
+      updates: [
+        { type: "match_end", result: { kind: "forfeit", winnerId: bId, roundWins: { [aId]: 0, [bId]: 1 } } },
+      ],
+    });
+  });
+
+  it("a timed-out blank keeps the turn, and the next timeout forfeits", async () => {
+    await restartApp({ dealerFactory: scripted([["blank", "blank", "blank"]], 0), clock: FAST_CLOCK });
+    const { a, aId, bId } = await startMatch();
+    const mark = a.received.length;
+
+    const [timeout, ended] = await batches(a, mark, 2);
+
+    expect(timeout.timedOut).toBe(true);
+    expect(timeout.updates.at(-1), "a keeps the turn").toEqual({ type: "turn_start", playerId: aId });
+    expect(ended).toMatchObject(forfeitOf(aId, bId));
+  });
+
+  it("shots at expired deadlines cannot replace the timeout shot or the next forfeit", async () => {
+    await restartApp({ dealerFactory: scripted([["blank", "live"]], 0) });
+    const time = vi.spyOn(performance, "now").mockReturnValue(0);
+    const { a, b, aId, bId, matchId } = await startMatch();
+
+    // Both clicks reach the gateway before their respective timer callbacks.
+    time.mockReturnValue(12_000);
+    const first = await play(a, b, matchId, "opponent");
+    expect(first).toMatchObject({
+      timedOut: true,
+      turn: 2,
+      updates: [
+        { type: "shot_outcome", shooterId: aId, targetId: aId, shell: "blank" },
+        { type: "turn_start", playerId: aId },
+      ],
+    });
+
+    time.mockReturnValue(22_001);
+    const ended = await play(a, b, matchId, "opponent");
+    expect(ended).toMatchObject(forfeitOf(aId, bId));
+    await expectRoomClosed(a, b);
+  });
+
+  it("the player's own shot resets the count", async () => {
+    await restartApp({
+      dealerFactory: scripted([Array<Shell>(6).fill("blank")], 0),
+      clock: ROOMY_CLOCK,
+    });
+    const { a, b, aId, matchId } = await startMatch();
+    const marks: [number, number] = [a.received.length, b.received.length];
+
+    await bothBatches([a, b], marks, 1); // a times out on a blank and keeps the turn
+    await play(a, b, matchId, "opponent"); // a's own shot, b's turn
+    await play(b, a, matchId, "opponent"); // a's turn again
+    const [, , , timeout] = await batches(a, marks[0], 4);
+
+    expect(timeout.timedOut, "a timeout, not a forfeit").toBe(true);
+    expect(timeout.updates[0]).toMatchObject({ shooterId: aId, targetId: aId });
+  });
+
+  it("an own shot after a timed-out live shell is refused", async () => {
+    // b's turn must not run out too before the refusal comes back
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock: ROOMY_CLOCK });
+    const { a, matchId } = await startMatch();
+    const mark = a.received.length;
+
+    await batches(a, mark, 1); // the turn passed to b
+
+    await expect(shotRefused(a, { matchId, target: "opponent" })).resolves.toEqual(
+      gameError("NOT_YOUR_TURN"),
+    );
+  });
+
+  it("a turn timer never fires into a later match in the same room", async () => {
+    // The first match must end before its own timer: half a roomy turn for the leave to land
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock: ROOMY_CLOCK });
+    const first = await startMatch("room-1");
+    await settle(ROOMY_CLOCK.turnMs / 2);
+    const forfeited = first.b.next<GameUpdatesPayload>("game:updates");
+    first.a.emit("lobby:leave_room", { roomId: "room-1" });
+    await forfeited;
+
+    // The server starts the clock before either client receives the opening batch.
+    const started = performance.now();
+    const second = await startMatch("room-1");
+    const mark = second.a.received.length;
+    const [timeout] = await batches(second.a, mark, 1);
+
+    expect(timeout.matchId, "the new match").toBe(second.matchId);
+    expect(performance.now() - started, "the new match's full turn").toBeGreaterThanOrEqual(
+      ROOMY_CLOCK.turnMs - 20,
+    );
+  });
+});
+
+
+describe("turn numbers", () => {
+  it("numbers every turn, a turn kept by a blank included, and ends with null", async () => {
+    await restartApp({ dealerFactory: scripted([["blank", "live", "live"]], 0) });
+    const { a, b, matchId, updatesForA } = await startMatch();
+
+    const kept = await play(a, b, matchId, "self"); // blank: a keeps the turn
+    const passed = await play(a, b, matchId, "opponent"); // live: b's turn
+    const ended = b.next<GameUpdatesPayload>("game:updates");
+    a.emit("lobby:leave_room", { roomId: "room-1" });
+
+    expect(updatesForA.turn, "the opening turn").toBe(1);
+    expect(kept.turn, "a kept turn is a new turn").toBe(2);
+    expect(passed.turn).toBe(3);
+    await expect(ended).resolves.toMatchObject({ turn: null });
+  });
+
+  it("refuses a shot sent for a turn that is over, without firing it", async () => {
+    await restartApp({ dealerFactory: scripted([["blank", "live", "live"]], 0) });
+    const { a, b, matchId } = await startMatch();
+    await play(a, b, matchId, "self"); // turn 2, still a's
+    const markB = b.received.length;
+
+    await expect(shotRefused(a, { matchId, target: "opponent", turn: 1 })).resolves.toEqual(
+      gameError("TURN_OVER"),
+    );
+
+    await settle(30);
+    expect(b.eventsSince(markB), "nothing fired").toEqual([]);
+  });
+
+  it("a click sent before a timeout does not fire into the turn the timed-out blank kept", async () => {
+    await restartApp({
+      dealerFactory: scripted([["blank", "live", "live"]], 0),
+      clock: { turnMs: 400, roundHeadStartMs: 0, awayBudgetMs: 150, minAwayChargeMs: 0 },
+    });
+    const { a, b, bId, matchId, updatesForA } = await startMatch();
+    const clickedFor = updatesForA.turn; // a clicks "self" for turn 1 ...
+    const [timedOut] = await Promise.all([
+      a.next<GameUpdatesPayload>("game:updates"), // ... as the timeout fires
+      b.next<GameUpdatesPayload>("game:updates"),
+    ]);
+    const markB = b.received.length;
+
+    await expect(shotRefused(a, { matchId, target: "self", turn: clickedFor })).resolves.toEqual(
+      gameError("TURN_OVER"),
+    );
+
+    expect(timedOut).toMatchObject({ timedOut: true, turn: 2 });
+    await settle(30);
+    expect(b.eventsSince(markB), "the live shell is still in the chamber").toEqual([]);
+    const shot = await play(a, b, matchId, "opponent");
+    expect(shot.updates[0]).toMatchObject({ targetId: bId, shell: "live" });
+  });
+});
+
+describe("server lifecycle", () => {
+  it("notices a dead connection within 9 s, well inside a turn", () => {
+    const { server } = app.get(GameGateway);
+    const { opts } = server.engine as unknown as { opts: { pingInterval: number; pingTimeout: number } };
+
+    expect(opts.pingInterval + opts.pingTimeout).toBeLessThanOrEqual(9_000);
+    expect(opts).toMatchObject({ pingInterval: 5_000, pingTimeout: 4_000 });
+  });
+
+  it("closing the app mid-match starts no away timer", async () => {
+    // A budget no other timer uses, so the spy can tell an away timer apart
+    const awayBudgetMs = 4_321;
+    await restartApp({ clock: { turnMs: 10_000, roundHeadStartMs: 0, awayBudgetMs, minAwayChargeMs: 0 } });
+    await startMatch();
+    const timers = vi.spyOn(globalThis, "setTimeout");
+
+    await app.close(); // closes the sockets after the service's onModuleDestroy
+    await settle(20);
+
+    const awayTimers = timers.mock.calls.filter(([, ms]) => ms === awayBudgetMs);
+    timers.mockRestore();
+    expect(awayTimers, "away timers set during shutdown").toEqual([]);
+    await startApp(); // afterEach closes it
+  });
+
+  // Nest runs onModuleDestroy before it closes the sockets, so lobby events can still arrive
+  it("a room created and filled while the app shuts down starts no match and no turn timer", async () => {
+    // A turn length no other timer uses, so the spy can tell a turn timer apart
+    const turnMs = 4_567;
+    await restartApp({ clock: { turnMs, roundHeadStartMs: 0, awayBudgetMs: 10_000, minAwayChargeMs: 0 } });
+    const a = await connect();
+    const b = await connect();
+    const timers = vi.spyOn(globalThis, "setTimeout");
+
+    app.get(GameService).onModuleDestroy();
+
+    await expect(refused(a, "lobby:create_room", "room-1")).resolves.toEqual({
+      message: "The server is shutting down",
+    });
+    await expect(refused(b, "lobby:join_room", "room-1")).resolves.toEqual({
+      message: "Room does not exist",
+    });
+    const turnTimers = timers.mock.calls.filter(([, ms]) => ms === turnMs);
+    timers.mockRestore();
+    expect(turnTimers, "turn timers set during shutdown").toEqual([]);
+    expect(b.received.some(({ event }) => event === "game:updates"), "no match started").toBe(false);
   });
 });

@@ -10,7 +10,10 @@ export type GameState =
     roundWinnerId: PlayerId | null;
     matchEnded: { matchId: string; result: MatchResult } | null;
     error: string | null;
-    opponentAway: { userId: PlayerId; deadline: string } | null;
+    // The current turn's number, sent back with game:shoot so a click can't land in a later turn
+    turn: number | null;
+    // endsAt is on performance.now()'s clock: when the opponent's away time runs out
+    opponentAway: { userId: PlayerId; endsAt: number } | null;
     pending: boolean;
     awaitingSnapshot: boolean;
 };
@@ -25,19 +28,20 @@ export const initialGameState: GameState =
     roundWinnerId: null,
     matchEnded: null,
     error: null,
+    turn: null,
     opponentAway: null,
     pending: false,
     awaitingSnapshot: false,
 };
 
 export type GameAction =
-    | { type: "game_updates"; matchId: string; updates: readonly GameUpdate[] }
+    | { type: "game_updates"; matchId: string; updates: readonly GameUpdate[]; turn: number | null }
     | { type: "room_created"; roomId: string }
     | { type: "room_updated"; roomId: string; players: string[] }
     | { type: "room_left" }
     | { type: "error"; message: string }
-    | { type: "snapshot"; matchId: string; snapshot: MatchSnapshot }
-    | { type: "player_disconnected"; matchId: string; userId: PlayerId; deadline: string }
+    | { type: "snapshot"; matchId: string; snapshot: MatchSnapshot; turn: number | null }
+    | { type: "player_disconnected"; matchId: string; userId: PlayerId; endsAt: number }
     | { type: "player_reconnected"; matchId: string; userId: PlayerId }
     | { type: "shot_sent" }
     | { type: "connection_lost" }
@@ -161,6 +165,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState
                 next = applyUpdate(next, action.matchId, update);
             return {
                 ...next,
+                turn: next.matchId === action.matchId ? action.turn : next.turn,
                 pending: false,
                 error: null,
             };
@@ -190,6 +195,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState
                     ...state,
                     matchId: action.matchId,
                     match: action.snapshot,
+                    turn: action.turn,
                     lastShot: null,
                     roundWinnerId: null,
                     matchEnded: null,
@@ -201,6 +207,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState
             return {
                 ...state,
                 matchId: action.matchId,
+                turn: null,
                 awaitingSnapshot: false,
                 error: null,
                 matchEnded:
@@ -217,7 +224,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState
                 opponentAway:
                 {
                     userId: action.userId,
-                    deadline: action.deadline,
+                    endsAt: action.endsAt,
                 },
             };
         case "player_reconnected":
