@@ -20,10 +20,11 @@ import {
 import { Server, Socket } from "socket.io";
 import { SocketAuth } from "../auth/socket-auth";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
+import { GATEWAY_OPTIONS } from "../common/socket-options";
 import { GameService } from "./game.service";
 import { getPlayerId } from "./player-id";
 
-@WebSocketGateway()
+@WebSocketGateway(GATEWAY_OPTIONS)
 export class GameGateway
   implements OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit
 {

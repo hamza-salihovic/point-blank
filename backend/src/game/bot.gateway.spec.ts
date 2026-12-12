@@ -10,7 +10,6 @@ import {
   type BotDifficulty,
   type BotId,
   type GameErrorCode,
-  type GameErrorPayload,
   type GamePlayerReconnectedPayload,
   type GameSnapshotPayload,
   type GameUpdatesPayload,
@@ -20,10 +19,10 @@ import {
   type LobbyRoomUpdatedPayload,
   type RunningMatchSnapshot,
   type Shell,
-  type ShotTarget,
 } from "@pointblank/shared";
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { lastTurn, shoot, shotRefused } from "../../test/game-shots";
 import { scriptedDealer } from "../../test/scripted-dealer";
 import { listen, settle, TestPlayer } from "../../test/socket-client";
 import { AUTH_COOKIE } from "../auth/auth-cookie";
@@ -36,7 +35,7 @@ import {
   type BotFactory,
   type DealerFactory,
 } from "./game.tokens";
-import { RECONNECT_GRACE_MS } from "./reconnect-grace";
+import { MATCH_CLOCK, type MatchClockConfig } from "./match-clock";
 
 // Real Socket.IO server and clients: each test starts a fresh GameModule app with its own options
 let app: INestApplication | undefined;
@@ -45,7 +44,8 @@ const players: TestPlayer[] = [];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BOT_ROOM_ID = /^bot-[0-9a-f]{12}$/;
-const DEFAULT_TEST_GRACE_MS = 300;
+// A turn clock long enough that it never fires in these tests, and a short away budget
+const TEST_CLOCK: MatchClockConfig = { turnMs: 10_000, roundHeadStartMs: 0, awayBudgetMs: 300, minAwayChargeMs: 0 };
 const sixLive: Shell[] = Array<Shell>(6).fill("live");
 
 // Returns a fresh scripted dealer for each match started on this app
@@ -83,15 +83,15 @@ type StartAppOptions = {
   dealerFactory?: DealerFactory;
   /** Defaults to `instantBotFactory(0)`; pass `"production"` to keep GameModule's real provider. */
   botFactory?: BotFactory | "production";
-  reconnectGraceMs?: number;
+  awayBudgetMs?: number;
 };
 
 // Boots a fresh GameModule on a free port with deterministic defaults
 async function startApp(options: StartAppOptions = {}): Promise<void> {
   const dealerFactory = options.dealerFactory ?? scripted([["live", "blank"]], 0);
   let builder = Test.createTestingModule({ imports: [GameModule] })
-    .overrideProvider(RECONNECT_GRACE_MS)
-    .useValue(options.reconnectGraceMs ?? DEFAULT_TEST_GRACE_MS)
+    .overrideProvider(MATCH_CLOCK)
+    .useValue({ ...TEST_CLOCK, awayBudgetMs: options.awayBudgetMs ?? TEST_CLOCK.awayBudgetMs })
     .overrideProvider(DEALER_FACTORY)
     .useValue(dealerFactory);
   if (options.botFactory !== "production") {
@@ -183,12 +183,26 @@ async function expectRoomClosed(roomId: string, human?: TestPlayer): Promise<voi
   }
 }
 
-function shoot(player: TestPlayer, matchId: string, target: ShotTarget) {
-  return player.send<GameUpdatesPayload>("game:shoot", { matchId, target }, "game:updates");
+// A game:updates batch of a running match: the turn clock's fields are checked elsewhere
+function runningBatch(matchId: string, updates: unknown[]) {
+  return {
+    matchId,
+    updates,
+    turnRemainingMs: expect.any(Number),
+    timedOut: false,
+    turn: expect.any(Number),
+  };
 }
 
-function shotRefused(player: TestPlayer, payload: unknown) {
-  return player.send<GameErrorPayload>("game:shoot", payload, "game:error");
+// The batch that ends a match with server_error
+function terminatedBatch(matchId: string) {
+  return {
+    matchId,
+    updates: [{ type: "match_end", result: { kind: "terminated", reason: "server_error" } }],
+    turnRemainingMs: null,
+    timedOut: false,
+    turn: null,
+  };
 }
 
 function gameError(code: GameErrorCode) {
@@ -384,6 +398,32 @@ describe("lobby:play_bot", () => {
 });
 
 describe("bot match gameplay", () => {
+  it("an overdue bot shot becomes one timeout and leaves the human free to play", async () => {
+    const time = vi.spyOn(performance, "now").mockReturnValue(0);
+    await startApp({
+      dealerFactory: scripted([sixLive], 1),
+      botFactory: instantBotFactory(() => {
+        // The bot's callback runs first, but the turn has already expired.
+        time.mockReturnValue(10_001);
+        return 0;
+      }),
+    });
+    const human = await connect();
+    const { mark, matchId, humanId, botId } = await startBotMatch(human, { difficulty: "hard" });
+
+    const timeout = await human.waitFor(() => gameUpdatesSince(human, mark)[1], "the bot timeout");
+    expect(timeout).toMatchObject({
+      timedOut: true,
+      turn: 2,
+      updates: [
+        { type: "shot_outcome", shooterId: botId, targetId: botId, shell: "live" },
+        { type: "turn_start", playerId: humanId },
+      ],
+    });
+    const next = await shoot(human, matchId, "opponent");
+    expect(next.updates[0]).toMatchObject({ type: "shot_outcome", shooterId: humanId });
+  });
+
   it("plays a full best-of-3 match to match_end, disposes the bot, and closes the room", async () => {
     // Hard bot always shoots opponent on live shells. Alternating openers across 3 rounds:
     // R1 (bot opens) -> bot wins (1-0); R2 (human opens) -> human wins (1-1); R3 (bot opens) -> bot wins (2-1).
@@ -423,7 +463,7 @@ describe("bot match gameplay", () => {
         finalBatch = last;
         break;
       }
-      human.emit("game:shoot", { matchId, target: "opponent" });
+      human.emit("game:shoot", { matchId, target: "opponent", turn: lastTurn(human) });
     }
 
     expect(gameUpdatesSchema.safeParse(finalBatch).success).toBe(true);
@@ -458,7 +498,7 @@ describe("bot match gameplay", () => {
     // First two exchanges: H -> B -> H -> B (both players down to 1 HP)
     for (let exchange = 0; exchange < 2; exchange += 1) {
       const before = gameUpdatesSince(human, mark).length;
-      human.emit("game:shoot", { matchId, target: "opponent" });
+      human.emit("game:shoot", { matchId, target: "opponent", turn: lastTurn(human) });
       await human.waitFor(
         () => gameUpdatesSince(human, mark).length >= before + 2,
         `exchange ${exchange + 1} updates`,
@@ -467,7 +507,7 @@ describe("bot match gameplay", () => {
 
     // Lethal 5th shot ends R1 and starts R2 with bot opening; bot must fire R2 shot automatically
     const beforeLethal = gameUpdatesSince(human, mark).length;
-    human.emit("game:shoot", { matchId, target: "opponent" });
+    human.emit("game:shoot", { matchId, target: "opponent", turn: lastTurn(human) });
 
     const batches = await human.waitFor(() => {
       const list = gameUpdatesSince(human, mark);
@@ -534,13 +574,12 @@ describe("bot match gameplay", () => {
       () => gameUpdatesSince(human, mark)[1],
       "bot shot after refused human shot",
     );
-    expect(botBatch).toEqual({
-      matchId,
-      updates: [
+    expect(botBatch).toEqual(
+      runningBatch(matchId, [
         { type: "shot_outcome", shooterId: botId, targetId: humanId, shell: "live", targetHp: 2 },
         { type: "turn_start", playerId: humanId },
-      ],
-    });
+      ]),
+    );
     expect(onShoot).toHaveBeenCalledExactlyOnceWith("opponent");
   });
 
@@ -559,7 +598,7 @@ describe("bot match gameplay", () => {
 
     const bobMark = bob.received.length;
     const aliceBefore = gameUpdatesSince(alice, aliceMatch.mark).length;
-    alice.emit("game:shoot", { matchId: aliceMatch.matchId, target: "opponent" });
+    alice.emit("game:shoot", { matchId: aliceMatch.matchId, target: "opponent", turn: lastTurn(alice) });
 
     await alice.waitFor(
       () => gameUpdatesSince(alice, aliceMatch.mark).length >= aliceBefore + 2,
@@ -573,7 +612,7 @@ describe("bot match gameplay", () => {
     const aliceMarkAfterLeave = alice.received.length;
 
     const bobBefore = gameUpdatesSince(bob, bobMatch.mark).length;
-    bob.emit("game:shoot", { matchId: bobMatch.matchId, target: "opponent" });
+    bob.emit("game:shoot", { matchId: bobMatch.matchId, target: "opponent", turn: lastTurn(bob) });
     const bobBatches = await bob.waitFor(() => {
       const list = gameUpdatesSince(bob, bobMatch.mark);
       return list.length >= bobBefore + 2 ? list : undefined;
@@ -607,7 +646,7 @@ describe("disconnect, reconnect, stand-in, and leave", () => {
     const forfeitSpy = vi.spyOn(GameEngine.prototype, "forfeit");
     await startApp({
       dealerFactory: scripted([["live", "blank"]], 1),
-      reconnectGraceMs: 450,
+      awayBudgetMs: 450,
       botFactory: factory,
     });
 
@@ -618,7 +657,7 @@ describe("disconnect, reconnect, stand-in, and leave", () => {
     human.disconnect();
     await vi.waitFor(() => expect(pauseSpy).toHaveBeenCalledOnce());
 
-    // Wait past the 250ms initial bot delay (still inside the 450ms grace window): bot must stay paused
+    // Wait past the 250ms initial bot delay (still inside the 450ms away budget): bot must stay paused
     await settle(280);
     expect(onShoot).not.toHaveBeenCalled();
 
@@ -638,22 +677,27 @@ describe("disconnect, reconnect, stand-in, and leave", () => {
       shellCounts: { live: 1, blank: 1 },
     };
     expect(gameSnapshotSchema.safeParse(resumed.snapshot).success).toBe(true);
-    expect(resumed.snapshot).toEqual({ matchId, snapshot: expectedSnapshot });
+    expect(resumed.snapshot).toEqual({
+      matchId,
+      snapshot: expectedSnapshot,
+      // The human is back, so the clock already runs again; still the opening turn
+      turnRemainingMs: expect.any(Number),
+      turn: 1,
+    });
     expect(Object.keys(resumed.snapshot.snapshot).sort()).toEqual(
       Object.keys(runningMatchSnapshotSchema.shape).sort(),
     );
     expectNoPrivateEngineFields(resumed.snapshot);
 
     expect(gamePlayerReconnectedSchema.safeParse(resumed.playerBack).success).toBe(true);
-    expect(resumed.playerBack).toEqual({ matchId, userId: humanId });
+    expect(resumed.playerBack).toEqual({ matchId, userId: humanId, turnRemainingMs: expect.any(Number) });
 
-    expect(resumed.botShot).toEqual({
-      matchId,
-      updates: [
+    expect(resumed.botShot).toEqual(
+      runningBatch(matchId, [
         { type: "shot_outcome", shooterId: botId, targetId: humanId, shell: "live", targetHp: 2 },
         { type: "turn_start", playerId: humanId },
-      ],
-    });
+      ]),
+    );
     expect(onShoot).toHaveBeenCalledExactlyOnceWith("opponent");
     expect(reconnected.eventsSince(0)).toEqual([
       "game:snapshot",
@@ -661,9 +705,38 @@ describe("disconnect, reconnect, stand-in, and leave", () => {
       "game:updates",
     ]);
 
-    // Original grace deadline passes without forfeiting the resumed match
+    // The away budget would have run out by now: the resumed match is not forfeited
     await settle(200);
     expect(forfeitSpy).not.toHaveBeenCalled();
+  });
+
+  it("a bot that fails to resume on reconnect ends the match where the returning human hears it", async () => {
+    // The opening turn's delay lets the drop land first; the resumed turn's delay is invalid,
+    // so BotSession.resume() fails
+    let delayCalls = 0;
+    const { factory } = spyingBotFactory(() => (delayCalls++ === 0 ? 250 : Number.NaN));
+    const pauseSpy = vi.spyOn(BotSession.prototype, "pause");
+    await startApp({ dealerFactory: scripted([["live", "blank"]], 1), botFactory: factory });
+
+    const userId = randomUUID();
+    const human = await connect(userId);
+    const { roomId, matchId } = await startBotMatch(human, { difficulty: "hard" });
+    human.disconnect();
+    await vi.waitFor(() => expect(pauseSpy).toHaveBeenCalledOnce());
+
+    const reconnected = await connect(userId);
+    const terminated = await reconnected.waitFor(
+      () => gameUpdatesSince(reconnected)[0],
+      "the server_error termination",
+    );
+
+    expect(terminated).toEqual(terminatedBatch(matchId));
+    expect(reconnected.eventsSince(0), "seated first, then the end").toEqual([
+      "game:snapshot",
+      "game:player_reconnected",
+      "game:updates",
+    ]);
+    await expectRoomClosed(roomId);
   });
 
   it("hands the bot match over to a stand-in tab seamlessly when the seated socket drops", async () => {
@@ -692,14 +765,13 @@ describe("disconnect, reconnect, stand-in, and leave", () => {
       hp: { [humanId]: 3, [botId]: 3 },
       shellCounts: { live: 1, blank: 1 },
     });
-    expect(takeover.playerBack).toEqual({ matchId, userId: humanId });
-    expect(takeover.botShot).toEqual({
-      matchId,
-      updates: [
+    expect(takeover.playerBack).toEqual({ matchId, userId: humanId, turnRemainingMs: expect.any(Number) });
+    expect(takeover.botShot).toEqual(
+      runningBatch(matchId, [
         { type: "shot_outcome", shooterId: botId, targetId: humanId, shell: "live", targetHp: 2 },
         { type: "turn_start", playerId: humanId },
-      ],
-    });
+      ]),
+    );
 
     // Stand-in now owns the seat and can continue shooting
     const followUp = await shoot(standIn, matchId, "self");
@@ -712,13 +784,13 @@ describe("disconnect, reconnect, stand-in, and leave", () => {
     });
   });
 
-  it("forfeits and disposes the bot when the human stays disconnected past the grace deadline", async () => {
+  it("forfeits and disposes the bot when the human stays disconnected past their away budget", async () => {
     const { factory, onShoot } = spyingBotFactory(250);
     const disposeSpy = vi.spyOn(BotSession.prototype, "dispose");
     const forfeitSpy = vi.spyOn(GameEngine.prototype, "forfeit");
     await startApp({
       dealerFactory: scripted([["live", "blank"]], 1),
-      reconnectGraceMs: 100,
+      awayBudgetMs: 100,
       botFactory: factory,
     });
 
@@ -799,15 +871,7 @@ describe("error handling and shutdown", () => {
     );
 
     expect(gameUpdatesSchema.safeParse(terminated).success).toBe(true);
-    expect(terminated).toEqual({
-      matchId,
-      updates: [
-        {
-          type: "match_end",
-          result: { kind: "terminated", reason: "server_error" },
-        },
-      ],
-    });
+    expect(terminated).toEqual(terminatedBatch(matchId));
 
     await expectRoomClosed(roomId, human);
   });
@@ -826,15 +890,7 @@ describe("error handling and shutdown", () => {
       "server_error termination batch for mismatched botId",
     );
 
-    expect(terminated).toEqual({
-      matchId,
-      updates: [
-        {
-          type: "match_end",
-          result: { kind: "terminated", reason: "server_error" },
-        },
-      ],
-    });
+    expect(terminated).toEqual(terminatedBatch(matchId));
 
     await expectRoomClosed(roomId);
   });
@@ -858,27 +914,19 @@ describe("error handling and shutdown", () => {
       "server_error termination batch for rejected bot shot",
     );
 
-    expect(terminated).toEqual({
-      matchId,
-      updates: [
-        {
-          type: "match_end",
-          result: { kind: "terminated", reason: "server_error" },
-        },
-      ],
-    });
+    expect(terminated).toEqual(terminatedBatch(matchId));
 
     await expectRoomClosed(roomId);
   });
 
-  it("disposes active bot sessions on onModuleDestroy without arming post-destroy grace timers", async () => {
+  it("disposes active bot sessions on onModuleDestroy without arming post-destroy away timers", async () => {
     const { factory, onShoot } = spyingBotFactory(120);
     const disposeSpy = vi.spyOn(BotSession.prototype, "dispose");
     const forfeitSpy = vi.spyOn(GameEngine.prototype, "forfeit");
 
     await startApp({
       dealerFactory: scripted([["live", "blank"]], 1),
-      reconnectGraceMs: 80,
+      awayBudgetMs: 80,
       botFactory: factory,
     });
 
@@ -890,8 +938,8 @@ describe("error handling and shutdown", () => {
     await closeApp();
     expect(disposeSpy).toHaveBeenCalledOnce();
 
-    // Wait past both the 80ms grace period and the 120ms bot delay:
-    // neither a bot shot nor a post-destroy grace forfeit may fire
+    // Wait past both the 80ms away budget and the 120ms bot delay:
+    // neither a bot shot nor a post-destroy away forfeit may fire
     await settle(160);
     expect(onShoot).not.toHaveBeenCalled();
     expect(forfeitSpy).not.toHaveBeenCalled();

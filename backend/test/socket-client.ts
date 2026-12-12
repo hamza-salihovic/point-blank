@@ -75,9 +75,10 @@ export class TestPlayer {
     });
   }
 
-  // Resolves immediately if `check()` already matches `received`, otherwise waits for
-  // incoming events. Because the constructor registered the first `onAny` listener,
-  // `received` is already updated before `check()` runs on each new event.
+  // Resolves with the first truthy check(): at once if what this player has received already
+  // passes, otherwise on the event that makes it pass. The constructor registered the first onAny
+  // listener, so `received` already holds each new event when check() runs. Fails after
+  // `timeoutMs`, like next(), naming the events that did arrive.
   waitFor<T>(
     check: () => T | undefined | false,
     description: string,
@@ -107,7 +108,8 @@ export class TestPlayer {
       };
       const timer = setTimeout(() => {
         cleanup();
-        reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${description}`));
+        const events = this.received.map((r) => r.event).join(", ") || "none";
+        reject(new Error(`Timed out after ${timeoutMs}ms waiting for ${description}; received: ${events}`));
       }, timeoutMs);
       this.socket.onAny(onAny);
     });

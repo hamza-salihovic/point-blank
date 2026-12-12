@@ -19,6 +19,7 @@ import { Server, Socket } from "socket.io";
 import { SocketAuth } from "../auth/socket-auth";
 import { getSocketUserId } from "../auth/socket-user";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
+import { GATEWAY_OPTIONS } from "../common/socket-options";
 import { ChatRefusal, ChatService } from "./chat.service";
 
 // Every socket of a user, so a message reaches all of that user's tabs
@@ -27,7 +28,7 @@ export function userChannel(userId: string): string {
 }
 
 // Direct messages (#33), on the same Socket.IO server as the game
-@WebSocketGateway()
+@WebSocketGateway(GATEWAY_OPTIONS)
 export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
   private readonly logger = new Logger(ChatGateway.name);
 

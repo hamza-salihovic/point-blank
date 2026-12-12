@@ -6,7 +6,7 @@ import { RandomDealer } from "./engine";
 import { GameGateway } from "./game.gateway";
 import { GameService } from "./game.service";
 import { BOT_FACTORY, DEALER_FACTORY } from "./game.tokens";
-import { DEFAULT_RECONNECT_GRACE_MS, RECONNECT_GRACE_MS } from "./reconnect-grace";
+import { DEFAULT_MATCH_CLOCK, MATCH_CLOCK } from "./match-clock";
 
 @Module({
   imports: [SocketAuthModule],
@@ -19,7 +19,7 @@ import { DEFAULT_RECONNECT_GRACE_MS, RECONNECT_GRACE_MS } from "./reconnect-grac
       useValue: (difficulty: BotDifficulty, handlers: BotSessionHandlers) =>
         new BotSession(new Bot(difficulty), handlers),
     },
-    { provide: RECONNECT_GRACE_MS, useValue: DEFAULT_RECONNECT_GRACE_MS },
+    { provide: MATCH_CLOCK, useValue: DEFAULT_MATCH_CLOCK },
   ],
 })
 export class GameModule {}
