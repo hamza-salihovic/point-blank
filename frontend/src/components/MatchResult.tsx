@@ -12,8 +12,8 @@ type MatchResultProps =
 
 export function MatchResult ({matchId, result, playerId, usernames, backToLobby} : MatchResultProps)
 {
-    let     resultText = "";
-    let     endText = "";
+    let     resultText: string;
+    let     endText: string;
     let     bgClass = "bg-red-900 motion-safe:animate-defeat";
     if (result.kind === "terminated")
     {

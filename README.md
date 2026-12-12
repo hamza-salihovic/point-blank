@@ -75,10 +75,10 @@ docker compose exec backend npm run test:e2e
 
 # One file, or tests whose name matches a pattern
 docker compose exec backend npx -w @pointblank/backend vitest run src/auth/jwt-auth.guard.spec.ts
-docker compose exec backend npx -w @pointblank/backend vitest run --config vitest.config.e2e.ts -t "login"
+docker compose exec backend npx -w @pointblank/backend vitest run --config vitest.config.e2e.mts -t "login"
 ```
 
-The same `npm test` / `npm run test:e2e` work on the host once `.env` points `DATABASE_URL` at a reachable Postgres. CI runs both in *CI - Lint & Typecheck*.
+The same `npm test` / `npm run test:e2e` work on the host (on Node 22, 22.22.3+ is recommended) once `.env` points `DATABASE_URL` at a reachable Postgres. CI runs both in *CI - Lint & Typecheck*.
 
 ### Directory Structure
 

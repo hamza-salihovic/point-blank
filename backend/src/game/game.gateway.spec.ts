@@ -60,7 +60,7 @@ async function startApp(options: StartAppOptions = {}): Promise<void> {
   url = await listen(app);
 }
 
-// Signs like the app does (JWT_SECRET comes from vitest.config.ts)
+// Signs like the app does (JWT_SECRET comes from vitest.config.mts)
 const jwt = new JwtService({ secret: process.env.JWT_SECRET });
 
 // Connects as a logged-in user: a fresh user id per player unless one is given

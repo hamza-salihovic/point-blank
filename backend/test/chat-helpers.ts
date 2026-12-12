@@ -13,7 +13,7 @@ export type User = { id: string; username: string; cookie: string };
 // Helpers for the chat e2e files. `context` is read on every call, because the app and
 // its url only exist once the file's beforeAll has run.
 export function chatHarness(context: () => { app: INestApplication; url: string }) {
-  // Signs like the app does (JWT_SECRET comes from vitest.config.e2e.ts)
+  // Signs like the app does (JWT_SECRET comes from vitest.config.e2e.mts)
   const jwt = new JwtService({ secret: process.env.JWT_SECRET });
   const sockets: TestPlayer[] = [];
   const prisma = () => context().app.get(PrismaService);
