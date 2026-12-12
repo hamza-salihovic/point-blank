@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { Client } from "pg";
-import { databaseName, testDatabaseUrl } from "./test-database";
+import { databaseName, testDatabaseUrl } from "./test-database.mts";
 
 // Runs once before the e2e files: create the test database if needed and apply all migrations,
 // so the tests run against exactly the schema `prisma migrate deploy` gives production.
@@ -18,6 +18,7 @@ export default async function setup(): Promise<void> {
     // Otherwise Vitest only reports "No test files found" next to a bare ECONNREFUSED
     throw new Error(
       `E2E tests need Postgres at ${url.host} (from TEST_DATABASE_URL or DATABASE_URL): ${String(error)}`,
+      { cause: error },
     );
   }
   try {
@@ -42,6 +43,7 @@ export default async function setup(): Promise<void> {
     const output = error as { stdout?: Buffer; stderr?: Buffer };
     throw new Error(
       `prisma migrate deploy failed on the test database:\n${output.stdout?.toString() ?? ""}${output.stderr?.toString() ?? ""}`,
+      { cause: error },
     );
   }
 }

@@ -11,7 +11,7 @@ export default defineConfig({
     // branch's contracts, not a shared/dist built earlier (dist is gitignored, so it goes
     // stale when you switch branches)
     alias: {
-      "@pointblank/shared": resolve(__dirname, "../shared/src/index.ts"),
+      "@pointblank/shared": resolve(import.meta.dirname, "../shared/src/index.ts"),
     },
   },
   test: {

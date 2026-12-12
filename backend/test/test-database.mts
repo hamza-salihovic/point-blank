@@ -2,7 +2,7 @@ import { config } from "dotenv";
 import { resolve } from "node:path";
 
 // Same repo-root .env the app and Prisma read
-config({ path: resolve(__dirname, "../../.env"), quiet: true });
+config({ path: resolve(import.meta.dirname, "../../.env"), quiet: true });
 
 // TEST_DATABASE_URL if set, otherwise DATABASE_URL with "_test" appended to the
 // database name, so `docker compose exec backend npm run test:e2e` never touches the dev data.

@@ -67,7 +67,7 @@ services:
     volumes:
       - .:/app
       - node_modules:/app/node_modules
-      # npm nests packages here when their version conflicts with the hoisted one (cookie@1).
+      # npm nests packages here when their version conflicts with the hoisted one.
       # Without a volume, npm ci would write them into the host folder through the bind mount.
       - backend_workspace_node_modules:/app/backend/node_modules
       # npm's download cache: a reinstall after a lockfile change or make clean takes the
