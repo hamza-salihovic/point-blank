@@ -77,6 +77,21 @@ function applyUpdate(state: GameState, matchId: string, update: GameUpdate): Gam
             awaitingSnapshot: false,
         };
     }
+    // A stand-in can receive match_end without a match_start or snapshot (#118)
+    if (update.type === "match_end")
+    {
+        if (state.matchId !== null && state.matchId !== matchId)
+            return (state);
+        return {
+            ...state,
+            matchId,
+            roomId: null,
+            roomPlayers: [],
+            opponentAway: null,
+            awaitingSnapshot: false,
+            matchEnded: { matchId, result: update.result },
+        };
+    }
     const match = state.match;
     if (match === null || matchId !== state.matchId)
         return (state);
@@ -139,18 +154,6 @@ function applyUpdate(state: GameState, matchId: string, update: GameUpdate): Gam
                         ...match.roundWins,
                         [update.winnerId]: (match.roundWins[update.winnerId] ?? 0) + 1,
                     },
-                },
-            };
-        case "match_end":
-            return {
-                ...state,
-                roomId: null,
-                roomPlayers: [],
-                opponentAway: null,
-                matchEnded:
-                {
-                    matchId,
-                    result: update.result,
                 },
             };
     }

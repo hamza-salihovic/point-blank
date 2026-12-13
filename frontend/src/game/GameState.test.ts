@@ -1,0 +1,66 @@
+import type { GameUpdate, RunningMatchSnapshot } from "@pointblank/shared";
+import { describe, expect, it } from "vitest";
+import { gameReducer, initialGameState } from "./GameState";
+
+const M1 = "11111111-1111-4111-8111-111111111111";
+const M2 = "22222222-2222-4222-8222-222222222222";
+
+const start: GameUpdate = { type: "match_start", players: ["alice", "bob"], maxRounds: 3 };
+const terminated: GameUpdate = { type: "match_end", result: { kind: "terminated", reason: "server_error" } };
+const running: RunningMatchSnapshot = {
+    status: "running", players: ["alice", "bob"], maxRounds: 3, startingHp: 3, round: 1,
+    roundWins: { alice: 0, bob: 0 }, hp: { alice: 3, bob: 3 }, turnId: "alice", shellCounts: { live: 2, blank: 1 },
+};
+const standaloneResult = gameReducer(initialGameState, { type: "game_updates", matchId: M1, updates: [terminated], turn: null });
+
+describe("gameReducer: a match_end without a match (#118)", () => {
+    it("shows a stand-in's standalone termination", () => {
+        const waiting = { ...initialGameState, awaitingSnapshot: true };
+        const next = gameReducer(waiting, { type: "game_updates", matchId: M1, updates: [terminated], turn: null });
+
+        expect(next.matchEnded).toEqual({ matchId: M1, result: { kind: "terminated", reason: "server_error" } });
+        expect(next.matchId).toBe(M1);
+        expect(next.match).toBeNull();
+        expect(next.awaitingSnapshot).toBe(false);
+    });
+
+    it("ignores another match's end during play", ()=> {
+        const playing = gameReducer(initialGameState, { type: "game_updates", matchId: M1, updates: [start], turn: 1 });
+        const next = gameReducer(playing, { type: "game_updates", matchId: M2, updates: [terminated], turn: null });
+
+        expect(next.matchEnded).toBeNull();
+        expect(next.matchId).toBe(M1);
+        expect(next.turn).toBe(1);
+    });
+
+    it("keeps a shown result when another match ends", () => {
+        const next = gameReducer(standaloneResult, { type: "game_updates", matchId: M2, updates: [terminated], turn: null });
+
+        expect(next.matchEnded?.matchId).toBe(M1);
+    });
+
+    it("still restores the running game from a takeover snapshot", () => {
+        const waiting = { ...initialGameState, awaitingSnapshot: true };
+        const next = gameReducer(waiting, { type: "snapshot", matchId: M1, roomId: "room-1", snapshot: running, turn: 4 });
+
+        expect(next.match).toEqual(running);
+        expect(next.matchEnded).toBeNull();
+        expect(next.turn).toBe(4);
+    });
+
+    it("goes back to the empty state from the result's Lobby button", () => {
+        expect(gameReducer(standaloneResult, { type: "room_left" })).toEqual(initialGameState);
+    });
+});
+
+describe("gameReducer: a match_end after a reconnect (#118)", () => {
+    it("keeps the result when the snapshot timeout fires afterwards", () => {
+        const playing = gameReducer(initialGameState, { type: "game_updates", matchId: M1, updates: [start], turn: 1 });
+        const dropped = gameReducer(playing, { type: "connection_lost" });
+        const ended = gameReducer(dropped, { type: "game_updates", matchId: M1, updates: [terminated], turn: null });
+        const next = gameReducer(ended, { type: "snapshot_timeout" });
+
+        expect(next.matchEnded?.matchId).toBe(M1);
+        expect(next.error).toBeNull();
+    });
+});
