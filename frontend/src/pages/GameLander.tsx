@@ -3,6 +3,7 @@ import WebGL from "three/addons/capabilities/WebGL.js";
 import { createScene } from "../canvas/scene";
 import { Header } from "../components/Header";
 import { useBackendStatus } from "../hooks/useBackendStatus";
+import { Footer } from "../components/Footer";
 
 export function GameLander() {
 const { health, users, error } = useBackendStatus();
@@ -37,6 +38,7 @@ return (
 			<p className="p-6 text-zinc-400">Webgl is not supported</p>
 			)}
 	</div>
+	<Footer />
 	</main>
 );
 }

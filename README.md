@@ -26,7 +26,7 @@ Presented in a dark, industrial, PS1-era low-poly 3D aesthetic. Items/charges ma
 * [ ] **3D Tabletop Scene:** Low-poly Three.js environment with PS1 dithering shaders.
 * [ ] **Real-Time Multiplayer:** Live 1v1 matches over WebSockets with reconnection support.
 * [ ] **User & Social System:** Authentication, profiles, avatars, friends list, real-time chat, and match history.
-* [ ] **Mandatory Legal Pages:** Accessible Privacy Policy and Terms of Service pages.
+* [x] **Mandatory Legal Pages:** Accessible Privacy Policy and Terms of Service pages.
 
 ---
 
@@ -164,7 +164,7 @@ v1 lives in `backend/prisma/schema.prisma`. `docker compose up` applies `backend
 | Multiplayer & WebSockets | 🚧 In progress | hasaliho | Lobby rooms, match start when a room fills, forfeit and room close on leave (#19); `game:shoot` through a match to the end (#56); each turn has a 45 s clock, and each player 30 s of away time per match across all drops (#25, #78). Players are their session's user, with one seat per user across tabs (#41). Next: the real engine (#18), matchmaking (#24). |
 | AI Opponent | ⏳ Planned | Not assigned | Single-player AI opponent logic. |
 | Chat & Friends System | 🚧 In progress | hasaliho (chat), kmautner (friends) | Direct messaging backend done (#33); friend list (#22) in review; online status planned. |
-| Privacy Policy & ToS | ⏳ Planned | Not assigned | Mandatory accessible legal pages. |
+| Privacy Policy & ToS | ✅ Done | johuber | Mandatory accessible legal pages. |
 
 ---
 

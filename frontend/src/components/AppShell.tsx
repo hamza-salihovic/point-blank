@@ -3,6 +3,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useGame } from "../game/GameContext";
 import { useEffect, useRef } from "react";
 import { ConnectionStatus } from "./ConnectionStatus";
+import { Footer } from "./Footer";
 
 const navLinkClass = "rounded-2xl px-2 py-0.5 bg-zinc-300";
 
@@ -52,10 +53,7 @@ return (
 		<Outlet />
 	</main>
 
-	<footer className="flex justify-end gap-5 p-2.5 z-10">
-		<Link to="/privacy" className="rounded-2xl px-2 py-0.5 bg-cyan-300">Privacy</Link>
-		<Link to="/terms" className="rounded-2xl px-2 py-0.5 bg-cyan-300">Terms</Link>
-	</footer>
+	<Footer />
 	</div>
 );
 }
