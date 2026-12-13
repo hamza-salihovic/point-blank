@@ -5,7 +5,7 @@ const linkClass = "bg-gray-300 rounded-2xl px-2 py-0.5";
 export function Landing()
 {
 	return (
-		<div className="flex min-h-dvh flex-col">
+		<div className="flex grow flex-col">
 			<header className="flex items-center gap-5 p-2.5">
 				<h1 className="grow">pointblank</h1>
 				<ul className="m-0 flex gap-5 p-0">
@@ -19,13 +19,6 @@ export function Landing()
 			<main className="grow p-2.5">
 				<p>body.</p>
 			</main>
-
-			<footer className="p-2.5">
-				<ul className="m-0 flex justify-end gap-5 p-0">
-					<li><Link to="/privacy" className={`${linkClass.replace("bg-gray-300", "")} bg-cyan-300`}>Privacy</Link></li>
-					<li><Link to="/terms" className={linkClass}>Terms</Link></li>
-				</ul>
-			</footer>
 		</div>
 	);
 }
