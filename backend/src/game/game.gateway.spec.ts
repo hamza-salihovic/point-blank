@@ -929,7 +929,7 @@ describe("one user in several tabs", () => {
     expect(lateTab.received).toEqual([
       {
         event: "game:snapshot",
-        payload: { matchId, snapshot: expectedSnapshot, turn: expect.any(Number), turnRemainingMs: expect.any(Number) },
+        payload: { matchId, roomId: "room-1", snapshot: expectedSnapshot, turn: expect.any(Number), turnRemainingMs: expect.any(Number) },
       },
       {
         event: "game:player_reconnected",
@@ -1519,7 +1519,7 @@ describe("away budget", () => {
     expect(b2.received).toEqual([
       {
         event: "game:snapshot",
-        payload: { matchId, snapshot: expectedSnapshot, turn: expect.any(Number), turnRemainingMs: expect.any(Number) },
+        payload: { matchId, roomId: "room-1", snapshot: expectedSnapshot, turn: expect.any(Number), turnRemainingMs: expect.any(Number) },
       },
       { event: "game:player_reconnected", payload },
     ]);
@@ -1560,6 +1560,7 @@ describe("away budget", () => {
       event: "game:snapshot",
       payload: {
         matchId,
+        roomId: "room-1",
         turn: expect.any(Number),
         turnRemainingMs: expect.any(Number),
         snapshot: {

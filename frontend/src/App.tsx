@@ -3,7 +3,6 @@ import { Landing } from "./pages/Landing";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
 import { Lobby } from "./pages/Lobby";
-import { PlayRoom } from "./pages/PlayRoom";
 import { Privacy } from "./pages/Privacy";
 import { NotFound } from "./pages/NotFound";
 import { GameScreen } from "./pages/GameScreen";
@@ -26,8 +25,7 @@ export function App()
 		<Route element={<AppShell />}>
 			<Route element={<ProtectedRoute />}>
 				<Route path="/lobby" element={<Lobby />} />
-				<Route path="/play/:roomId" element={<PlayRoom />} />
-				<Route path="/gameRoom" element={<GameScreen />} />
+				<Route path="/play/:roomId" element={<GameScreen />} />
 			</Route>
 		</Route>
 

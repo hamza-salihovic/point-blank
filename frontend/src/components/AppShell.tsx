@@ -1,7 +1,6 @@
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { useGame } from "../game/GameContext";
-import { socket } from "../socket/socket";
 import { useEffect, useRef } from "react";
 import { ConnectionStatus } from "./ConnectionStatus";
 
@@ -13,16 +12,19 @@ export function AppShell()
 	const { user, logout } = useAuth();
 	const { state } = useGame();
 	const n = useNavigate();
+	const location = useLocation();
 	const matchId = state.matchId;
+	const roomId = state.roomId;
 	const matchOver = state.matchEnded !== null;
 	const shownMatchId = useRef<string | null>(null);
 
 	useEffect(() =>
 	{
-		if (matchId !== null && !matchOver && matchId !== shownMatchId.current)
-			n("/gameRoom");
+		const target = roomId !== null ? `/play/${encodeURIComponent(roomId)}` : null;
+		if (matchId !== null && !matchOver && matchId !== shownMatchId.current && target !== null && location.pathname !== target)
+			n(target);
 		shownMatchId.current = matchId;
-	}, [matchId, matchOver, n]);
+	}, [matchId, matchOver, roomId, location.pathname, n]);
 
 	async function handleLogout() { // getting logout logic
 		await logout();
@@ -36,18 +38,11 @@ return (
 		<nav>
 		<ul className="m-0 flex gap-5 p-0">
 			<li><NavLink to="/lobby" className={navLinkClass}>Lobby</NavLink></li>
-			<li><NavLink to="/play/fromappshell"className={navLinkClass}>Play</NavLink></li>
-			<li><NavLink to="/gameRoom" className={navLinkClass}>Demo room</NavLink></li>
 		</ul>
 		</nav>
 		<div className="ml-auto flex items-center gap-5">
 		<p>{user ? user.username : "getting your name"}</p>
 		<ConnectionStatus />
-		<p>room: {state.roomId ?? "none"}</p>
-		<button onClick={() => socket.emit("lobby:create_room", { roomId: "test" })}>create room</button>
-		<button onClick={() => socket.emit("lobby:leave_room", { roomId: "test" })}>leave room</button>
-		<p>error: {state.error ?? "-"}</p>
-		<button onClick={() => socket.emit("lobby:join_room", { roomId: "test" })}>join room</button>
 		<button className="rounded-2xl px-2 py-0.5 bg-zinc-300" onClick={handleLogout}>logout</button>
 		<Link to="/login" className="rounded-2xl px-2 py-0.5 bg-zinc-300">switch account</Link>
 		</div>

@@ -40,12 +40,14 @@ export type GameAction =
     | { type: "room_updated"; roomId: string; players: string[] }
     | { type: "room_left" }
     | { type: "error"; message: string }
-    | { type: "snapshot"; matchId: string; snapshot: MatchSnapshot; turn: number | null }
+    | { type: "snapshot"; matchId: string; roomId: string; snapshot: MatchSnapshot; turn: number | null }
     | { type: "player_disconnected"; matchId: string; userId: PlayerId; endsAt: number }
     | { type: "player_reconnected"; matchId: string; userId: PlayerId }
     | { type: "shot_sent" }
     | { type: "connection_lost" }
-    | { type: "snapshot_timeout" };
+    | { type: "snapshot_timeout" }
+    | { type: "connected" }
+    | { type: "lobby_request" };
 
 function applyUpdate(state: GameState, matchId: string, update: GameUpdate): GameState
 {
@@ -180,6 +182,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState
                 ...state,
                 roomId: action.roomId,
                 roomPlayers: action.players,
+                pending: false,
             };
         case "room_left":
             return (initialGameState);
@@ -194,6 +197,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState
                 return {
                     ...state,
                     matchId: action.matchId,
+                    roomId: action.roomId,
+                    roomPlayers: [...action.snapshot.players],
                     match: action.snapshot,
                     turn: action.turn,
                     lastShot: null,
@@ -245,9 +250,13 @@ export function gameReducer(state: GameState, action: GameAction): GameState
                     ...state,
                     roomId: null,
                     roomPlayers: [],
+                    pending: false,
                 };
             if (state.matchEnded !== null)
-                return (state);
+                return {
+                    ...state,
+                    pending: false,
+                };
             return {
                 ...state,
                 awaitingSnapshot: true,
@@ -255,9 +264,27 @@ export function gameReducer(state: GameState, action: GameAction): GameState
         case "snapshot_timeout":
             if (!state.awaitingSnapshot)
                 return (state);
+            if (state.match === null)
+                return {
+                    ...state,
+                    awaitingSnapshot: false,
+                };
             return {
                 ...initialGameState,
                 error: "The match is no longer available",
+            };
+        case "connected":
+            if (state.match === null && state.matchEnded === null)
+                return {
+                    ...state,
+                    awaitingSnapshot: true,
+                };
+            return (state);
+        case "lobby_request":
+            return {
+                ...state,
+                error: null,
+                pending: true,
             };
     }
 }
