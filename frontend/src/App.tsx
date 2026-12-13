@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Landing } from "./pages/Landing";
 import { Login } from "./pages/Login";
@@ -6,13 +7,16 @@ import { Lobby } from "./pages/Lobby";
 import { Privacy } from "./pages/Privacy";
 import { NotFound } from "./pages/NotFound";
 import { GameScreen } from "./pages/GameScreen";
-import { GameLander } from "./pages/GameLander";
 import { Terms } from "./pages/Terms";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import {AppShell} from "./components/AppShell";
 import { PublicLayout } from "./components/PublicLayout";
 import { useEffect, useRef } from "react";
 import { useGame } from "./game/GameContext";
+
+const GameLander = lazy(() =>
+	import("./pages/GameLander").then((m) => ({ default: m.GameLander })),
+);
 
 export function App()
 {
@@ -42,7 +46,7 @@ export function App()
 			<Route path="/terms" element={<Terms />} />
 			<Route path="*" element={<NotFound />} />
 		</Route>
-		<Route path="/gameLander" element={<GameLander />} />
+		<Route path="/gameLander" element={<Suspense fallback={null}><GameLander /></Suspense>} />
 		<Route element={<AppShell />}>
 			<Route element={<ProtectedRoute />}>
 				<Route path="/lobby" element={<Lobby />} />

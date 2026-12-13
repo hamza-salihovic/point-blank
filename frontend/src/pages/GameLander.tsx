@@ -22,18 +22,18 @@ useEffect(() => {
 	return createScene(canvas, {
 		onFps: (fps) => { //fps updater
 			if (fpsRef.current !== null) {
-			fpsRef.current.textContent = `fps: ${fps}`;
+				fpsRef.current.textContent = `fps: ${fps}`;
 			}
 		},
-		},);
-	}, [webgl]);
+	});
+}, [webgl]);
 
 return (
 	<main className="flex h-dvh pt-0.5 flex-col gap-1 bg-zinc-900 p-6 text-zinc-100">
 	<Header database={health?.database ?? null} users={users} error={error} fpsRef={fpsRef} />
 	<div className="min-h-0 flex-1 overflow-hidden rounded-lg border-2 border-cyan-900 bg-zinc-800 shadow-lg shadow-cyan-950/50">
 		{webgl ? (
-			<canvas ref={canvasRef} className="block h-full w-full" />
+			<canvas ref={canvasRef} className="block h-full w-full [image-rendering:pixelated]" />
 			) : (
 			<p className="p-6 text-zinc-400">Webgl is not supported</p>
 			)}

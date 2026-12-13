@@ -1,83 +1,43 @@
-import * as THREE from "three";
-import { stateInit } from "./stateInit";
-import { initFunction } from "./init";
-import { spawnOrb, spawnLabel, updateLabel } from "./3dSpawn";
+import { seatPlayer } from "./world/seat";
+import { createDealer } from "./world/dealer";
+import { initFunction } from "./engine/init";
+import { createRoom } from "./world/room";
+import { createShotgun } from "./world/shotgun";
+import { stateInit } from "./engine/stateInit";
+import { psxSettings } from "./engine/psx";
+import { createGui } from "./ui/gui";
 
-type SceneOptions = { onFps: (fps: number) => void };
-export function createScene(canvas: HTMLCanvasElement, { onFps }: SceneOptions): () => void {
-	
+type SceneOptions = { onFps: (fps: number) => void; maxFps?: number; renderScale?: number };
 
-const ctx = stateInit(canvas);
+/**
+ * Composition root. Build order: engine -> player seat -> room -> shotgun -> dealer -> GUI.
+ * Everything the scene creates is disposed by `ctx.dispose` on unmount.
+ */
+export function createScene(canvas: HTMLCanvasElement, { onFps, maxFps, renderScale }: SceneOptions): () => void {
+	psxSettings.renderScale = renderScale ?? 1;
+	const ctx = stateInit(canvas);
 
-//-------- workspace
-const needRender = true;
-const camera = ctx.camera;
-const touch = ctx.touch;
-const scene = ctx.scene;
+	seatPlayer(ctx);
+	const room = createRoom(ctx);
+	const shotgun = createShotgun(ctx);
+	const dealer = createDealer(ctx);
+	const gui = createGui(ctx, room, dealer, shotgun);
 
+	const updateScene = (dt: number): boolean => {
+		const dealerChanged = dealer.update(dt);
+		const shotgunChanged = shotgun.update(dt);
+		const roomChanged = room.update(dt);
+		return dealerChanged || shotgunChanged || roomChanged;
+	};
 
+	initFunction(ctx, onFps, updateScene, maxFps);
 
-let descent= true;
-let velo =  -1;
-let bounces = 0;
-const updateScene = (dt: number): boolean => {
-	if (needRender === true) {
-
-		if (descent === false){//orb bounce animation
-			velo -= 2.6 * dt;
-			orbgroup.position.y -= dt * velo;
-			if(orbgroup.position.y >= 0.5){
-				bounces++;
-				updateLabel(orbLabel, {text: `bounce ${bounces}`})
-				velo = -velo*0.6;
-				descent = true;
-			}
+	return () => {
+		ctx.renderer.setAnimationLoop(null);
+		gui.destroy();
+		// LIFO: materials, geometries, listeners and the resize observer.
+		for (let i = ctx.dispose.length - 1; i >= 0; i--) {
+			ctx.dispose[i].dispose();
 		}
-		else{
-			velo -= 2.6 * dt;
-			orbgroup.position.y += dt * velo;
-			if(orbgroup.position.y <= 0){
-				descent = false;
-			}
-		}
-		if(TimerSprite.position.x <= 4) //sprite travel animation
-			TimerSprite.position.x += dt;
-		else if(TimerSprite.position.y >= -2.2)
-			TimerSprite.position.y -= dt;
-		else
-			TimerSprite.position.set(-2, 2.2, -5);
-		return true;
-	}
-	return false;
-};
-
-
-const orbgroup = new THREE.Group();//orb creation
-orbgroup.add(spawnOrb(ctx));
-const orbLabel = touch(spawnLabel(ctx, {text: "bounce"}));
-orbLabel.position.set(0,1,0.6);
-orbgroup.add(orbLabel);
-scene.add(orbgroup);
-
-
-// using the label spawn function
-const TimerSprite = touch(spawnLabel(ctx, { text: "hey", background: "rgb(25, 23, 63)" }));
-camera.add(TimerSprite);
-TimerSprite.position.set(-2, 2.2, -5);
-let i = 0;
-const labelTimer = window.setInterval(() => {
-	updateLabel(TimerSprite,{text:`heyo ${i}`, scale: +`${0.2}`} );
-	i++;
-}, 500);
-
-
-//-------- workspace
-
-
-initFunction(ctx, onFps, updateScene);
-return () => {
-	ctx.renderer.setAnimationLoop(null);
-	window.clearInterval(labelTimer);
-	for (const disposable of ctx.dispose) {disposable.dispose();}
-};
+	};
 }
