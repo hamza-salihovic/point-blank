@@ -13,6 +13,15 @@ export default defineConfig({
       "@pointblank/shared": resolve(frontendRoot, "../shared/src/index.ts"),
     },
   },
+  optimizeDeps: {
+    include: [
+      "three",
+      "three/addons/controls/OrbitControls.js",
+      "three/addons/loaders/GLTFLoader.js",
+      "@dimforge/rapier3d-compat",
+      "lil-gui",
+    ],
+  },
   server: {
     host: "0.0.0.0",
     port: 5173,
