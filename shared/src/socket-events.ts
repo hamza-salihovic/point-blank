@@ -7,7 +7,13 @@ import {
   shotTargetSchema,
 } from "./game-state.js";
 
-export const roomIdSchema = z.string().trim().min(1).max(20);
+export const roomIdSchema = z
+  .string()
+  .trim()
+  .min(1, "Room names are 1 to 20 characters long")
+  .max(20, "Room names are 1 to 20 characters long")
+  // Room ids become /play/<roomId>: only characters that need no escaping in a URL
+  .regex(/^[A-Za-z0-9_-]*$/, "Room names can only use letters, digits, - and _");
 
 // A turn's number, counted from 1 per match (#78)
 export const turnNumberSchema = z.int().min(1);
@@ -61,6 +67,8 @@ export const gameUpdatesSchema = z
 export const gameSnapshotSchema = z
   .object({
     matchId: z.uuid(),
+    // The room the match is played in: after a reload nothing else tells the client (#58)
+    roomId: roomIdSchema,
     snapshot: matchSnapshotSchema,
     // The running turn's time left; null for an ended match, and while the match is paused because
     // a player is away

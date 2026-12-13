@@ -69,7 +69,7 @@ export function GameProvider({ children }: { children: ReactNode })
             if (payload === null)
                 return;
             clearTimeout(snapshotTimer);
-            dispatch({ type: "snapshot", matchId: payload.matchId, snapshot: payload.snapshot, turn: payload.turn });
+            dispatch({ type: "snapshot", matchId: payload.matchId, roomId: payload.roomId, snapshot: payload.snapshot, turn: payload.turn });
         }
         function onGameError(raw: unknown)
         {
@@ -103,6 +103,7 @@ export function GameProvider({ children }: { children: ReactNode })
         function onConnect()
         {
             clearTimeout(snapshotTimer);
+            dispatch({ type: "connected" });
             snapshotTimer = setTimeout(() => dispatch({ type: "snapshot_timeout" }), SNAPSHOT_WAIT_MS);
         }
         function onDisconnect()

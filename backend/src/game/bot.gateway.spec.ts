@@ -652,7 +652,7 @@ describe("disconnect, reconnect, stand-in, and leave", () => {
 
     const userId = randomUUID();
     const human = await connect(userId);
-    const { humanId, botId, matchId } = await startBotMatch(human, { difficulty: "hard" });
+    const { humanId, botId, matchId, roomId } = await startBotMatch(human, { difficulty: "hard" });
 
     human.disconnect();
     await vi.waitFor(() => expect(pauseSpy).toHaveBeenCalledOnce());
@@ -679,6 +679,7 @@ describe("disconnect, reconnect, stand-in, and leave", () => {
     expect(gameSnapshotSchema.safeParse(resumed.snapshot).success).toBe(true);
     expect(resumed.snapshot).toEqual({
       matchId,
+      roomId,
       snapshot: expectedSnapshot,
       // The human is back, so the clock already runs again; still the opening turn
       turnRemainingMs: expect.any(Number),

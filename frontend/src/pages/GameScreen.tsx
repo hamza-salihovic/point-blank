@@ -1,5 +1,5 @@
 import type { ShotTarget } from "@pointblank/shared";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { GameRoom } from "./GameRoom";
 import { useGame } from "../game/GameContext";
 import { useAuth } from "../auth/AuthContext";
@@ -30,6 +30,9 @@ export function GameScreen()
 		navigate("/lobby");
 	}
 
+	// Right after a (re)connect a snapshot may still be coming: don't send a running match to /lobby
+	if (state.match === null && state.matchEnded === null && socketStatus === "connected" && !state.awaitingSnapshot)
+		return (<Navigate to="/lobby" replace />);
 	if (state.match === null || user === null)
 	{
 		return (

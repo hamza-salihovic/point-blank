@@ -214,6 +214,7 @@ export class Match {
   snapshot(now: number): GameSnapshotPayload {
     return gameSnapshotSchema.parse({
       matchId: this.id,
+      roomId: this.roomId,
       snapshot: this.engine.snapshot(),
       turnRemainingMs: this.clock.remainingAt(now),
       turn: this.clock.turnNumber,
