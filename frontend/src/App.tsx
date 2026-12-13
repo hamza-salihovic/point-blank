@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Landing } from "./pages/Landing";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
@@ -11,9 +11,27 @@ import { Terms } from "./pages/Terms";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import {AppShell} from "./components/AppShell";
 import { PublicLayout } from "./components/PublicLayout";
+import { useEffect, useRef } from "react";
+import { useGame } from "./game/GameContext";
 
 export function App()
 {
+	const { state } = useGame();
+	const navigate = useNavigate();
+	const { pathname } = useLocation();
+	const shownResultId = useRef<string | null>(null);
+	const standaloneResultId = state.match === null ? state.matchEnded?.matchId ?? null : null;
+
+	// A stand-in tab can be on any page when its match ends, but only AppShell's pages show the result (#118)
+	useEffect(() =>
+	{
+		if (standaloneResultId === null || standaloneResultId === shownResultId.current)
+			return;
+		shownResultId.current = standaloneResultId;
+		if (pathname !== "/lobby" && !pathname.startsWith("/play/"))
+			navigate("/lobby");
+	}, [standaloneResultId, pathname, navigate]);
+
 	return (
 	<Routes>
 		<Route element={<PublicLayout />}>

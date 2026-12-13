@@ -3,6 +3,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useGame } from "../game/GameContext";
 import { useEffect, useRef } from "react";
 import { ConnectionStatus } from "./ConnectionStatus";
+import { MatchResult } from "./MatchResult";
 import { Footer } from "./Footer";
 
 const navLinkClass = "rounded-2xl px-2 py-0.5 bg-zinc-300";
@@ -11,13 +12,15 @@ const navLinkClass = "rounded-2xl px-2 py-0.5 bg-zinc-300";
 export function AppShell()
 {
 	const { user, logout } = useAuth();
-	const { state } = useGame();
+	const { state, dispatch } = useGame();
 	const n = useNavigate();
 	const location = useLocation();
 	const matchId = state.matchId;
 	const roomId = state.roomId;
 	const matchOver = state.matchEnded !== null;
 	const shownMatchId = useRef<string | null>(null);
+	// A stand-in tab can get a match's end without ever having seen the match (#118)
+	const standaloneResult = state.match === null ? state.matchEnded : null;
 
 	useEffect(() =>
 	{
@@ -31,6 +34,16 @@ export function AppShell()
 		await logout();
 		n("/");
 	}
+	function backToLobby()
+	{
+		dispatch({ type: "room_left" });
+		n("/lobby");
+	}
+	function clearStandaloneResult()
+	{
+		if (standaloneResult !== null)
+			dispatch({ type: "room_left" });
+	}
 	
 return (
 		<div className="flex h-screen flex-col overflow-hidden">
@@ -38,7 +51,7 @@ return (
 		<Link to="/" className="text-lg font-semibold tracking-tight">pointblank</Link>
 		<nav>
 		<ul className="m-0 flex gap-5 p-0">
-			<li><NavLink to="/lobby" className={navLinkClass}>Lobby</NavLink></li>
+			<li><NavLink to="/lobby" className={navLinkClass} onClick={clearStandaloneResult}>Lobby</NavLink></li>
 		</ul>
 		</nav>
 		<div className="ml-auto flex items-center gap-5">
@@ -50,7 +63,19 @@ return (
 	</header>
 
 	<main className="flex-1 overflow-hidden m-1 border-2">
-		<Outlet />
+		{standaloneResult !== null && user !== null ? (
+			<div className="h-full overflow-y-auto text-zinc-100">
+				<MatchResult
+					matchId={standaloneResult.matchId}
+					result={standaloneResult.result}
+					playerId={user.id}
+					usernames={{}}
+					backToLobby={backToLobby}
+				/>
+			</div>
+		) : (
+			<Outlet />
+		)}
 	</main>
 
 	<Footer />
