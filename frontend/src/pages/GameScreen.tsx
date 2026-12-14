@@ -7,6 +7,7 @@ import { socket } from "../socket/socket";
 import { useUsernames } from "../game/useUsernames";
 import { useSocketStatus } from "../socket/SocketContext";
 import { DisconnectBanner } from "../components/DisconnectBanner";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 export function GameScreen()
 {
@@ -16,6 +17,7 @@ export function GameScreen()
 	const usernames = useUsernames(state.match?.players);
 	const socketStatus = useSocketStatus();
 	const opponentAway = socketStatus === "connected" ? state.opponentAway : null;
+	usePageTitle("Match");
 
 	function shoot(target: ShotTarget)
 	{
@@ -36,16 +38,18 @@ export function GameScreen()
 	if (state.match === null || user === null)
 	{
 		return (
-			<main className={"h-full overflow-y-auto bg-zinc-950 text-zinc-100"}>
-				<p>Waiting for a match...</p>
-				{state.error && <p>{state.error}</p>}
+			<main className="flex h-full items-center justify-center p-6">
+				<div className="text-center text-sm text-muted">
+					<p>Waiting for a match...</p>
+					{state.error && <p className="mt-2 text-live-soft">{state.error}</p>}
+				</div>
 			</main>
 		);
 	}
 	return (
-		<main className={"h-full overflow-y-auto bg-zinc-950 text-zinc-100"}>
+		<main className="h-full overflow-y-auto bg-canvas text-ink">
 		{socketStatus !== "connected" && (
-			<p className="fixed inset-x-0 top-16 text-center font-bold text-red-500">
+			<p className="fixed inset-x-0 top-16 text-center text-sm text-live-soft">
 				{socketStatus === "connecting" ? "Connecting..." : "Connection lost, reconnecting..."}
 			</p>
 		)}
@@ -68,5 +72,5 @@ export function GameScreen()
 			backToLobby={backToLobby}
 		/>
 		</main>
-	);	
+	);
 }

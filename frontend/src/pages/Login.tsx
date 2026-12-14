@@ -3,6 +3,12 @@ import type { SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { loginSchema, type LoginPayload } from "@pointblank/shared";
 import { useAuth } from "../auth/AuthContext";
+import { Alert } from "../components/ui/Alert";
+import { Button } from "../components/ui/Button";
+import { FormField } from "../components/ui/FormField";
+import { Logo } from "../components/ui/Logo";
+import { ThemeToggle } from "../components/ui/ThemeToggle";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 type LoginFieldErrors = Partial<Record<keyof LoginPayload, string>>;
 
@@ -14,6 +20,7 @@ export function Login() {
 	const [error, setError] = useState("");
 	const [fieldErrors, setFieldErrors] = useState<LoginFieldErrors>({});
 	const [pending, setPending] = useState(false);
+	usePageTitle("Log in");
 
 	async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -44,52 +51,49 @@ export function Login() {
 	}
 
 	return (
-		<form
-			noValidate
-			onSubmit={handleSubmit}
-		>
-			<div>
-				<label htmlFor="login-email">Email</label>
-				<input id="login-email"
-					autoComplete="email"
-					type="email"
-					value={email}
-					onChange={(event) => {
-						setEmail(event.target.value);
-						setFieldErrors((prev) => ({ ...prev, email: undefined }));
-						setError("");
-					}}
-					placeholder="email"
-					aria-invalid={Boolean(fieldErrors.email)}
-					aria-describedby={fieldErrors.email ? "login-email-error" : undefined}
-				/>
-				{fieldErrors.email && (
-					<p id="login-email-error" role="alert">{fieldErrors.email}</p>
-				)}
+		<div className="relative flex flex-1 items-center justify-center px-5 py-12">
+			<div className="absolute right-5 top-5">
+				<ThemeToggle />
 			</div>
-			<div>
-				<label htmlFor="login-password">Password</label>
-				<input id="login-password"
-					autoComplete="current-password"
-					value={password}
-					onChange={(event) => {
-						setPassword(event.target.value);
-						setFieldErrors((prev) => ({ ...prev, password: undefined }));
-						setError("");
-					}}
-					placeholder="password"
-					type="password"
-					aria-invalid={Boolean(fieldErrors.password)}
-					aria-describedby={fieldErrors.password ? "login-password-error" : undefined}
-				/>
-				{fieldErrors.password && (
-					<p id="login-password-error" role="alert">{fieldErrors.password}</p>
-				)}
+			<div className="w-full max-w-sm">
+				<Logo />
+				<h1 className="mt-8 text-xl font-semibold tracking-tight">Log in</h1>
+
+				<form noValidate onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4">
+					<FormField
+						id="login-email"
+						label="Email"
+						autoComplete="email"
+						type="email"
+						value={email}
+						onChange={(event) => {
+							setEmail(event.target.value);
+							setFieldErrors((prev) => ({ ...prev, email: undefined }));
+							setError("");
+						}}
+						placeholder="email"
+						error={fieldErrors.email}
+					/>
+					<FormField
+						id="login-password"
+						label="Password"
+						autoComplete="current-password"
+						value={password}
+						onChange={(event) => {
+							setPassword(event.target.value);
+							setFieldErrors((prev) => ({ ...prev, password: undefined }));
+							setError("");
+						}}
+						placeholder="password"
+						type="password"
+						error={fieldErrors.password}
+					/>
+					{error && <Alert variant="error">{error}</Alert>}
+					<Button type="submit" full disabled={pending}>
+						{pending ? "Logging in..." : "Log in"}
+					</Button>
+				</form>
 			</div>
-			<button type="submit" disabled={pending}>
-				{pending ? "Logging in..." : "Log in"}
-			</button>
-			{error && <p role="alert">{error}</p>}
-		</form>
+		</div>
 	);
 }

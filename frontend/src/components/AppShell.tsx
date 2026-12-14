@@ -3,11 +3,17 @@ import { useAuth } from "../auth/AuthContext";
 import { useGame } from "../game/GameContext";
 import { useEffect, useRef } from "react";
 import { ConnectionStatus } from "./ConnectionStatus";
-import { MatchResult } from "./MatchResult";
 import { Footer } from "./Footer";
+import { MatchResult } from "./MatchResult";
+import { Button, ButtonLink } from "./ui/Button";
+import { Logo } from "./ui/Logo";
+import { ThemeToggle } from "./ui/ThemeToggle";
 
-const navLinkClass = "rounded-2xl px-2 py-0.5 bg-zinc-300";
-
+function navLinkClass({ isActive }: { isActive: boolean }): string
+{
+	const base = "text-sm transition-colors";
+	return isActive ? `${base} text-ink` : `${base} text-muted hover:text-ink`;
+}
 
 export function AppShell()
 {
@@ -30,7 +36,7 @@ export function AppShell()
 		shownMatchId.current = matchId;
 	}, [matchId, matchOver, roomId, location.pathname, n]);
 
-	async function handleLogout() { // getting logout logic
+	async function handleLogout() {
 		await logout();
 		n("/");
 	}
@@ -44,41 +50,48 @@ export function AppShell()
 		if (standaloneResult !== null)
 			dispatch({ type: "room_left" });
 	}
-	
-return (
+
+	return (
 		<div className="flex h-screen flex-col overflow-hidden">
-	<header className="flex items-center gap-5 p-2.5">
-		<Link to="/" className="text-lg font-semibold tracking-tight">pointblank</Link>
-		<nav>
-		<ul className="m-0 flex gap-5 p-0">
-			<li><NavLink to="/lobby" className={navLinkClass} onClick={clearStandaloneResult}>Lobby</NavLink></li>
-		</ul>
-		</nav>
-		<div className="ml-auto flex items-center gap-5">
-		<p>{user ? user.username : "getting your name"}</p>
-		<ConnectionStatus />
-		<button className="rounded-2xl px-2 py-0.5 bg-zinc-300" onClick={handleLogout}>logout</button>
-		<Link to="/login" className="rounded-2xl px-2 py-0.5 bg-zinc-300">switch account</Link>
+			<header className="border-b border-line">
+				<div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3">
+					<Link to="/" className="text-ink">
+						<Logo />
+					</Link>
+
+					<nav>
+						<ul className="flex items-center gap-5">
+							<li><NavLink to="/lobby" className={navLinkClass} onClick={clearStandaloneResult}>Lobby</NavLink></li>
+						</ul>
+					</nav>
+
+					<div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
+						{user && <p className="text-xs text-muted">{user.username}</p>}
+						<ConnectionStatus />
+						<ThemeToggle />
+						<Button variant="ghost" size="sm" onClick={handleLogout}>logout</Button>
+						<ButtonLink to="/login" variant="secondary" size="sm">switch account</ButtonLink>
+					</div>
+				</div>
+			</header>
+
+			<main className="min-h-0 flex-1 overflow-hidden">
+				{standaloneResult !== null && user !== null ? (
+					<div className="h-full overflow-y-auto">
+						<MatchResult
+							matchId={standaloneResult.matchId}
+							result={standaloneResult.result}
+							playerId={user.id}
+							usernames={{}}
+							backToLobby={backToLobby}
+						/>
+					</div>
+				) : (
+					<Outlet />
+				)}
+			</main>
+
+			<Footer />
 		</div>
-	</header>
-
-	<main className="flex-1 overflow-hidden m-1 border-2">
-		{standaloneResult !== null && user !== null ? (
-			<div className="h-full overflow-y-auto text-zinc-100">
-				<MatchResult
-					matchId={standaloneResult.matchId}
-					result={standaloneResult.result}
-					playerId={user.id}
-					usernames={{}}
-					backToLobby={backToLobby}
-				/>
-			</div>
-		) : (
-			<Outlet />
-		)}
-	</main>
-
-	<Footer />
-	</div>
-);
+	);
 }

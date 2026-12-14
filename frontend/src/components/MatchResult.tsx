@@ -1,4 +1,5 @@
 import type { MatchResult as MatchResultData } from "@pointblank/shared";
+import { Button } from "./ui/Button";
 
 type MatchResultProps =
 {
@@ -19,7 +20,7 @@ export function MatchResult ({matchId, result, playerId, usernames, backToLobby}
     {
         resultText = "TERMINATED";
         endText = "The match was terminated due to a server error.";
-        bgClass = "bg-zinc-900";
+        bgClass = "bg-overlay";
     }
     else
     {
@@ -37,18 +38,38 @@ export function MatchResult ({matchId, result, playerId, usernames, backToLobby}
         else
             resultText = "DEFEAT";
     }
+
+    let scoreLine: string | null = null;
+    if (result.kind !== "terminated")
+    {
+        const opponentId = Object.keys(result.roundWins).find((id) => id !== playerId);
+        const playerScore = result.roundWins[playerId] ?? 0;
+        const opponentScore = opponentId === undefined ? 0 : result.roundWins[opponentId] ?? 0;
+        scoreLine = `${playerScore} – ${opponentScore}`;
+    }
+
     return (
-        <div className={`flex min-h-full flex-col items-center justify-between gap-6 p-4 text-center ${bgClass}`}>
-                <p className="text-4xl sm:text-6xl font-black font-mono tracking-widest mt-8 sm:mt-60 text-shadow-lg text-shadow-black/70">
-                    {resultText}
+        <div className={`flex min-h-full flex-col items-center justify-center gap-6 p-6 text-center ${bgClass}`}>
+            <p className="text-xs text-white/60">
+                {result.kind === "terminated" ? "Match ended" : "Match complete"}
+            </p>
+            <p className="text-3xl font-semibold text-white sm:text-4xl">
+                {resultText}
+            </p>
+            <p className="max-w-sm text-sm text-white/75">{endText}</p>
+            {scoreLine !== null && (
+                <p className="font-mono text-base text-white/90">
+                    {scoreLine}
                 </p>
-                <p>{endText}</p>
-                <button className="w-48 rounded-lg border border-zinc-600 px-4 py-2 font-bold hover:bg-zinc-800 disabled:opacity-40" 
-                    onClick={backToLobby}>Lobby
-                </button>
-                <p className="text-xs opacity-50">
-                    Match ID: {matchId}
-                </p>
+            )}
+
+            <Button variant="contrast" onClick={backToLobby} className="min-w-44">
+                Back to lobby
+            </Button>
+
+            <p className="font-mono text-xs text-white/40">
+                Match ID {matchId}
+            </p>
         </div>
     );
 }

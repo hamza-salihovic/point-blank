@@ -3,6 +3,12 @@ import type { SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { registerSchema, type RegisterPayload } from "@pointblank/shared";
 import { useAuth } from "../auth/AuthContext";
+import { Alert } from "../components/ui/Alert";
+import { Button } from "../components/ui/Button";
+import { FormField } from "../components/ui/FormField";
+import { Logo } from "../components/ui/Logo";
+import { ThemeToggle } from "../components/ui/ThemeToggle";
+import { usePageTitle } from "../hooks/usePageTitle";
 
 type RegisterFieldErrors = Partial<Record<keyof RegisterPayload, string>>;
 
@@ -15,6 +21,7 @@ export function Register() {
 	const [error, setError] = useState("");
 	const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
 	const [pending, setPending] = useState(false);
+	usePageTitle("Register");
 
 	async function handleSubmit(event: SyntheticEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -48,72 +55,63 @@ export function Register() {
 	}
 
 	return (
-		<div>
-			<form
-				noValidate
-				onSubmit={handleSubmit}
-			>
-				<div>
-					<label htmlFor="register-username">Username</label>
-					<input id="register-username"
+		<div className="relative flex flex-1 items-center justify-center px-5 py-12">
+			<div className="absolute right-5 top-5">
+				<ThemeToggle />
+			</div>
+			<div className="w-full max-w-sm">
+				<Logo />
+				<h1 className="mt-8 text-xl font-semibold tracking-tight">Register</h1>
+
+				<form noValidate onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4">
+					<FormField
+						id="register-username"
+						label="Username"
 						autoComplete="username"
 						value={username}
 						onChange={(event) => {
-							setUsername(event.target.value)
+							setUsername(event.target.value);
 							setFieldErrors((prev) => ({ ...prev, username: undefined }));
 							setError("");
 						}}
 						placeholder="username"
-						aria-invalid={Boolean(fieldErrors.username)}
-						aria-describedby={fieldErrors.username ? "register-username-error" : undefined}
+						hint="3-20 characters: letters, numbers and underscores."
+						error={fieldErrors.username}
 					/>
-					{fieldErrors.username && (
-						<p id="register-username-error" role="alert">{fieldErrors.username}</p>
-					)}
-				</div>
-				<div>
-					<label htmlFor="register-email">Email</label>
-					<input id="register-email"
+					<FormField
+						id="register-email"
+						label="Email"
 						autoComplete="email"
 						type="email"
 						value={email}
 						onChange={(event) => {
-							setEmail(event.target.value)
+							setEmail(event.target.value);
 							setFieldErrors((prev) => ({ ...prev, email: undefined }));
 							setError("");
 						}}
 						placeholder="email"
-						aria-invalid={Boolean(fieldErrors.email)}
-						aria-describedby={fieldErrors.email ? "register-email-error" : undefined}
+						error={fieldErrors.email}
 					/>
-					{fieldErrors.email && (
-						<p id="register-email-error" role="alert">{fieldErrors.email}</p>
-					)}
-				</div>
-				<div>
-					<label htmlFor="register-password">Password</label>
-					<input id="register-password"
+					<FormField
+						id="register-password"
+						label="Password"
 						autoComplete="new-password"
 						value={password}
 						onChange={(event) => {
-							setPassword(event.target.value)
-							setFieldErrors((prev) => ({...prev,  password: undefined}));
+							setPassword(event.target.value);
+							setFieldErrors((prev) => ({ ...prev, password: undefined }));
 							setError("");
 						}}
 						placeholder="password"
 						type="password"
-						aria-invalid={Boolean(fieldErrors.password)}
-						aria-describedby={fieldErrors.password ? "register-password-error" : undefined}
+						error={fieldErrors.password}
 					/>
-					{fieldErrors.password && (
-						<p id="register-password-error" role="alert">{fieldErrors.password}</p>
-					)}
-				</div>
-				<button type="submit" disabled={pending}>
-					{pending ? "Registering..." : "Register"}
-				</button>
-				{error && <p role="alert">{error}</p>}
-			</form>
+					{error && <Alert variant="error">{error}</Alert>}
+					<Button type="submit" full disabled={pending}>
+						{pending ? "Registering..." : "Register"}
+					</Button>
+				</form>
+			</div>
 		</div>
 	);
 }

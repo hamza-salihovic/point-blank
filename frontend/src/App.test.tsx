@@ -8,6 +8,23 @@ import { App } from "./App";
 import { AuthContext } from "./auth/AuthContext";
 import { GameContext } from "./game/GameContext";
 import { gameReducer, initialGameState } from "./game/GameState";
+import { ThemeProvider } from "./theme/ThemeProvider";
+
+// jsdom has no matchMedia, which ThemeProvider reads on first render
+if (typeof window.matchMedia !== "function")
+{
+    Object.defineProperty(window, "matchMedia", {
+        writable: true,
+        value: (query: string) => ({
+            matches: false,
+            media: query,
+            onchange: null,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            dispatchEvent: () => false,
+        }),
+    });
+}
 
 const MATCH_ID = "11111111-1111-4111-8111-111111111111";
 const user: AuthUser = { id: "33333333-3333-4333-8333-333333333333", username: "alice", email: "alice@example.com" };
@@ -20,9 +37,11 @@ function StandInTab({ start }: { start: string })
     return (
         <AuthContext value={{ user, loading: false, login: vi.fn(), register: vi.fn(), logout: vi.fn() }}>
             <GameContext value={{ state, dispatch }}>
-                <MemoryRouter initialEntries={[start]}>
-                    <App />
-                </MemoryRouter>
+                <ThemeProvider>
+                    <MemoryRouter initialEntries={[start]}>
+                        <App />
+                    </MemoryRouter>
+                </ThemeProvider>
                 <button onClick={() => dispatch({ type: "game_updates", matchId: MATCH_ID, updates: [terminated], turn: null })}>
                     server sends the termination
                 </button>

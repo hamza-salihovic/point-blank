@@ -1,8 +1,10 @@
-
 import { useState, type RefObject } from "react";
+import { Link } from "react-router-dom";
 import type { DevUser } from "../hooks/useBackendStatus";
 import { DatabaseChecker } from "./DatabaseChecker";
 import { UsersPopup } from "./UsersPopup";
+import { Logo } from "./ui/Logo";
+import { ThemeToggle } from "./ui/ThemeToggle";
 
 type HeaderProps = {
   database: string | null;
@@ -16,20 +18,31 @@ export function Header({ database, users, error, fpsRef }: HeaderProps) {
   const userCount = users.length;
 
   return (
-    <header className="flex items-center justify-between gap-4 rounded-lg border border-zinc-800 bg-zinc-800/60 px-4 py-3">
-      <div className="flex items-baseline gap-2">
-        <span className="text-lg font-semibold tracking-tight">pointblank</span>
-        <span className="text-xs uppercase tracking-widest text-zinc-500">dev</span>
-        <span className="tabular-nums text-blue-400 bg-zinc-700 p-1 m-0 rounded-4xl"><a href="/">Home</a></span>
+    <header className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-surface px-4 py-2.5">
+      <div className="flex items-center gap-3">
+        <Link to="/" aria-label="pointblank home" className="text-ink">
+          <Logo />
+        </Link>
+        <span className="text-xs text-faint">dev</span>
       </div>
-      <div className="flex items-center gap-4 text-xs">
-        <span ref={fpsRef} className="tabular-nums text-zinc-400">fps: --</span>
+      <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
+        <span ref={fpsRef} className="font-mono tabular-nums text-faint">fps: --</span>
         <DatabaseChecker database={database} error={error} />
-        <button onClick={() => setIsUsersOpen(true)} className="tabular-nums text-zinc-400">
+        <ThemeToggle />
+        <button
+          onClick={() => setIsUsersOpen(true)}
+          className="rounded-control border border-line px-2 py-1 tabular-nums transition-colors hover:border-line-strong hover:text-ink"
+        >
           {userCount} {userCount === 1 ? "user" : "users"}
         </button>
+        <Link
+          to="/lobby"
+          className="transition-colors hover:text-ink"
+        >
+          Exit demo
+        </Link>
         {error !== null && (
-          <span className="max-w-xs truncate text-rose-400" title={error}>
+          <span className="max-w-xs truncate text-live-soft" title={error}>
             {error}
           </span>
         )}
@@ -40,5 +53,3 @@ export function Header({ database, users, error, fpsRef }: HeaderProps) {
     </header>
   );
 }
-
-
