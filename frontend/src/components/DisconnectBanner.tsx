@@ -25,7 +25,7 @@ export function DisconnectBanner({ name, endsAt }: DisconnectBannerProps)
     const seconds = String(secondsLeft % 60).padStart(2, "0");
 
     return (
-        <p className="fixed inset-x-0 top-16 text-center font-bold text-amber-400">
+        <p className="fixed inset-x-0 top-16 z-30 text-center text-sm text-warn">
             {name} disconnected. {minutes}:{seconds} left to reconnect.
         </p>
     );

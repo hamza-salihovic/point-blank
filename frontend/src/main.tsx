@@ -6,6 +6,7 @@ import "./index.css";
 import { AuthProvider } from "./auth/AuthProvider";
 import { SocketProvider } from "./socket/SocketProvider";
 import { GameProvider } from "./game/GameProvider";
+import { ThemeProvider } from "./theme/ThemeProvider";
 
 const root = document.getElementById("root");
 if (!root) {
@@ -14,17 +15,19 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <AuthProvider>
-      <SocketProvider>
-        {/* Keep GameProvider inside SocketProvider, child effects run first, so the game
-            listeners are attached before the socket connects and no snapshot is missed.
-        */}
-        <GameProvider>
-          <BrowserRouter>
-            <App />
-          </BrowserRouter>
-        </GameProvider>
-      </SocketProvider>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <SocketProvider>
+          {/* Keep GameProvider inside SocketProvider, child effects run first, so the game
+              listeners are attached before the socket connects and no snapshot is missed.
+          */}
+          <GameProvider>
+            <BrowserRouter>
+              <App />
+            </BrowserRouter>
+          </GameProvider>
+        </SocketProvider>
+      </AuthProvider>
+    </ThemeProvider>
   </StrictMode>,
 );

@@ -9,11 +9,10 @@ export function DatabaseChecker({ database, error }: DatabaseCheckerProps) {
 
   return (
     <span
-      className={`flex items-center gap-1.5 ${
-        connected ? "text-emerald-400" : offline ? "text-rose-400" : "text-zinc-400"
+      className={`text-xs ${
+        connected ? "text-ok" : offline ? "text-live-soft" : "text-warn"
       }`}
     >
-      <span className="size-2 rounded-full bg-current" aria-hidden="true" />
       {connected ? `db ${database}` : offline ? "offline" : "connecting"}
     </span>
   );
