@@ -29,11 +29,8 @@ export default defineConfig({
     fs: {
       allow: [frontendRoot, resolve(frontendRoot, "..")],
     },
-    hmr: {
-      protocol: "wss",
-      host: "localhost",
-      clientPort: 443,
-    },
+    // Leave the WebSocket URL to the browser so live reload follows Caddy's public URL.
+    hmr: true,
     watch: {
       usePolling: true,
       interval: 300,

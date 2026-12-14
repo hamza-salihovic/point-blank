@@ -10,14 +10,19 @@ RUN apt-get update \
 # registry for a newer npm and print a notice
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 
-# Run as the host user (the Makefile passes its ids), so what the containers write into the
+# Run as the host user (docker-dev.sh passes its IDs), so what the containers write into the
 # bind mount (shared/dist, backend/src/generated, new migrations) isn't owned by root on a
 # Linux host. A new named volume takes the owner of its mount point here, so these folders
 # give the node_modules and npm cache volumes the same owner.
 ARG HOST_UID=1000
 ARG HOST_GID=1000
-RUN mkdir -p /app/node_modules /app/backend/node_modules /npm-cache /home/dev \
-	&& chown "$HOST_UID:$HOST_GID" /app /app/node_modules /app/backend/node_modules /npm-cache /home/dev
+# The base image already knows root and node. Give other UIDs a name for os.userInfo().
+RUN set -e; \
+	getent group "$HOST_GID" >/dev/null || groupadd -g "$HOST_GID" dev; \
+	getent passwd "$HOST_UID" >/dev/null || useradd -l -M -u "$HOST_UID" -g "$HOST_GID" \
+		-K UID_MIN=1 -K UID_MAX="$HOST_UID" -d /home/dev -s /bin/sh dev; \
+	install -d -o "$HOST_UID" -g "$HOST_GID" /app /home/dev /npm-cache \
+		/app/node_modules /app/backend/node_modules /app/backend/src/generated
 ENV HOME=/home/dev NPM_CONFIG_CACHE=/npm-cache
 USER $HOST_UID:$HOST_GID
 
