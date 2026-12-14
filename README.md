@@ -33,31 +33,44 @@ Presented in a dark, industrial, PS1-era low-poly 3D aesthetic. Items/charges ma
 ## Instructions
 
 ### Prerequisites
-* **Docker** & **Docker Compose**
+* **Docker** & **Docker Compose**, **Make** and **curl**
 * **Google Chrome** (latest stable version)
 
 ### Quick Start
 ```bash
 # 1. Clone the repository
-git clone https://git.42austria.org/hasaliho/ft_transcendence.git
+git clone --branch dev https://git.42austria.org/hasaliho/ft_transcendence.git
 cd ft_transcendence
 
-# 2. Set up environment variables
-cp .env.example .env
-
-# 3. Run the entire stack with a single command
-docker compose up --build
+# 2. Start the stack. Make creates .env on the first run.
+make up
 ```
 
-Open [https://localhost](https://localhost). Caddy serves a local certificate, so Chrome warns on the first visit. Continue past that warning. The page lists the five seeded users (id and username): `hasaliho`, `vpoka`, `johuber`, `kmashkoo`, and `kmautner`. The same list is at [https://localhost/api/dev/users](https://localhost/api/dev/users). Health check: [https://localhost/api/health](https://localhost/api/health).
+Open the URL printed by `make up`. Caddy serves a local certificate, so Chrome warns on the first visit. The health check is at `/api/health` and the five seeded users are listed at `/api/dev/users`.
 
-The values in `.env.example` are local development defaults, including `SEED_USER_PASSWORD` and `JWT_SECRET`. `.env` is not committed. If your `.env` predates the auth API, add `JWT_SECRET` to it (any long random string, e.g. `openssl rand -hex 32`), otherwise the backend stops with `JWT_SECRET is not set`. Browser traffic enters through HTTPS on port 443. Backend-to-database traffic stays on the Docker network and is not published to the host.
+| Active Docker daemon | Container user | HTTP port | Default site |
+| --- | --- | --- | --- |
+| Regular | Your UID and GID | 80 | [https://localhost](https://localhost) |
+| Rootless (42 campus) | `0:0` maps to your host account | 8080 | [https://localhost:8443](https://localhost:8443) |
 
-The `Makefile` wraps the common commands. `make up` (or just `make`) starts the stack in the background and waits until the site answers, and `make down` stops it. `make test` runs both test suites. `make clean` removes the packages and build output but keeps the database and npm's download cache, and `make re` runs `clean` and then `up`. `make fclean` also deletes the database, certificates, and images.
+To change a port, set `HTTP_PORT` or `HTTPS_PORT` in `.env` and run `make up` again. For example, `HTTPS_PORT=9443` moves the site to `https://localhost:9443`. On `localhost`, the HTTP redirect, live reload and backend origin follow the HTTPS port automatically. A `WEB_ORIGIN` with another host keeps the port written in it.
 
-The backend container installs the dependencies on its first start, and again whenever `package-lock.json` has changed. The very first install needs the network and takes about 30 seconds. Later ones, after `make clean`, `make re` or a lockfile change, take the packages from npm's download cache (the `npm_cache` volume) and take about 5 seconds. After pulling new packages, restart the stack with `make down` and `make up`.
+On a fresh checkout, Make copies the development settings from `.env.example` and generates a random `JWT_SECRET`. It leaves an existing `.env` alone. If yours predates the auth API, add `JWT_SECRET` with a value from `openssl rand -hex 32`. Keep `.env` private. Postgres is accessible only on the Docker network.
 
-The dev containers run as your user, so the files they write into the repository (`shared/dist`, `backend/src/generated`, new migrations) belong to you and not to root. `make up` adds your ids to `.env` as `HOST_UID` and `HOST_GID`. Plain `docker compose up` reads them from there, and without them uses 1000, the first user on most Linux systems.
+The `Makefile` wraps the common commands. `make up` (or just `make`) starts the stack in the background and waits for the site and API to respond. `make down` stops it. `make test` runs the frontend, backend and end-to-end tests. `make clean` removes the packages and build output but keeps the database and npm's download cache, and `make re` runs `clean` and then `up`. `make fclean` also deletes the database, certificates, and images.
+
+After pulling changes, run `make up`. A changed `package-lock.json` restarts both app containers so the backend can reinstall dependencies before the frontend uses them. A change to `shared/` or `backend/prisma/` restarts only the backend, which rebuilds shared, regenerates the Prisma client and applies new migrations. The first install needs the network. Later installs reuse npm's download cache. `make test` installs into its own temporary volumes, so it never touches the packages or the Prisma client of a running stack.
+
+`make up` and `make test` detect the active Docker daemon on each run so generated files belong to your host account. They ignore old `HOST_UID` and `HOST_GID` entries in `.env`. Plain `docker compose up` skips detection. For an attached start after setup, use `sh docker-dev.sh up --build`.
+
+The local Make commands skip BuildKit's default provenance metadata so repeated builds of the same dev image can reuse the running containers. Set `BUILDX_NO_DEFAULT_ATTESTATIONS=0` in your shell to keep that metadata. CI builds use Docker's defaults.
+
+### Troubleshooting on a workstation
+
+* Run `make doctor` to check the Docker and Compose versions, daemon mode, container UID and GID, and service status. It also validates the Compose configuration.
+* A `permissions` container with `Exited (0)` is expected. It checks ownership of the two dependency volumes and npm cache before startup. It has no access to your checkout or database.
+* If the image build fails, look at the first error in `make up`. There may be no service logs yet. Once containers start, use `docker compose logs --tail=80 backend frontend`.
+* If a port is busy, set a different one in `.env` and rerun `make up`. On a school PC choose ports above 1023.
 
 More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Local-Development-Setup).
 
@@ -66,7 +79,7 @@ More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42au
 [Vitest](https://vitest.dev/) runs the backend tests. Unit tests (`backend/src/**/*.spec.ts`) need nothing else. E2E tests (`backend/test/**/*.e2e-spec.ts`) boot the whole Nest app against Postgres and use their own database: `DATABASE_URL` with `_test` appended (e.g. `pointblank_test`), created and migrated automatically. Set `TEST_DATABASE_URL` to use another one; its name must end in `_test`, because the suite empties every table. The gateway tests start the real `GameGateway` on a free port and drive it with real Socket.IO clients, so they need no browser and no database.
 
 ```bash
-# Both suites in a temporary container, with the stack stopped
+# All tests in a temporary container, with the stack running or stopped
 make test
 
 # Inside the running stack
@@ -142,7 +155,7 @@ ft_transcendence/
 
 ## Database Schema
 
-v1 lives in `backend/prisma/schema.prisma`. `docker compose up` applies `backend/prisma/migrations/20261022083000_init` and seeds the five users.
+v1 lives in `backend/prisma/schema.prisma`. `make up` applies `backend/prisma/migrations/20261022083000_init` and seeds the five users.
 
 * `User`: id, email, username, passwordHash, optional avatarUrl, wins, losses
 * `Friendship`: requester, addressee, status (`PENDING`, `ACCEPTED`, `BLOCKED`)

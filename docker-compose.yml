@@ -2,9 +2,12 @@ services:
   proxy:
     image: caddy:2-alpine
     restart: unless-stopped
+    environment:
+      HTTPS_PORT: &https_port "${HTTPS_PORT:-${DEFAULT_HTTPS_PORT:-443}}"
     ports:
-      - "443:443"
-      - "80:80"
+      - target: 443
+        published: *https_port
+      - "${HTTP_PORT:-${DEFAULT_HTTP_PORT:-80}}:80"
     volumes:
       - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -17,6 +20,10 @@ services:
 
   frontend:
     image: pointblank-dev
+    # Compose recreates a container whose labels changed. docker-dev.sh sets the lockfile's
+    # checksum, so make up after a pull that changes it restarts both apps and the backend reinstalls.
+    labels: &lockfile_checksum
+      pointblank.lockfile: "${DEV_LOCK_CHECKSUM:-}"
     # The backend service builds this image. Without this, compose first tries to pull it
     # from Docker Hub when it is missing and prints "pull access denied".
     pull_policy: never
@@ -35,6 +42,7 @@ services:
     # install, and Vite reads shared/src, so it doesn't need the backend to answer
     depends_on:
       - backend
+    # No start_interval in any healthcheck: Docker Engine < 25 and Compose < 2.20.2 reject the file.
     healthcheck:
       test:
         [
@@ -48,16 +56,41 @@ services:
       retries: 30
       # The first start waits for the backend's install, as long as the backend's start_period
       start_period: 600s
-      # Checked every second until the first pass, then every 5 s: each service waits for the
-      # one before it, so a 5 s gap here would hold back the proxy as well
-      start_interval: 1s
+
+  # Named volumes keep their old owner when the image's UID changes. Repair only
+  # the npm volumes, never the repository or database. Skip the walk on normal boots.
+  # Each volume is mounted under /volumes, so the loop needs no list of its own.
+  permissions:
+    image: pointblank-dev
+    pull_policy: never
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    volumes:
+      - node_modules:/volumes/node_modules
+      - backend_workspace_node_modules:/volumes/backend_workspace_node_modules
+      - npm_cache:/volumes/npm_cache
+    command:
+      - sh
+      - -ec
+      - |
+        owner=$$(stat -c %u:%g /home/dev)
+        for dir in /volumes/*; do
+          if [ "$$(stat -c %u:%g "$$dir")" != "$$owner" ]; then
+            chown -hR --reference=/home/dev "$$dir"
+          fi
+        done
 
   backend:
     image: pointblank-dev
+    # Only the backend builds shared and runs Prisma, so a change to their inputs restarts it alone
+    labels:
+      <<: *lockfile_checksum
+      pointblank.backend-inputs: "${DEV_BACKEND_CHECKSUM:-}"
     build:
       context: .
       dockerfile: Dockerfile
-      # The Makefile sets these to your ids. 1000 is the first user on most Linux systems.
+      # docker-dev.sh supplies the host user's IDs as seen by the active daemon.
       args:
         HOST_UID: ${HOST_UID:-1000}
         HOST_GID: ${HOST_GID:-1000}
@@ -76,6 +109,7 @@ services:
     env_file:
       - .env
     environment:
+      HTTPS_PORT: *https_port
       CHOKIDAR_USEPOLLING: "true"
       TSC_WATCHFILE: UsePolling
       NODE_ENV: development
@@ -84,10 +118,12 @@ services:
       # Every prisma command (generate, migrate, seed: each start) reports usage to
       # checkpoint.prisma.io and checks for updates. This turns off both, and the update notice.
       CHECKPOINT_DISABLE: "1"
-    # Started alongside the database: the install and builds don't need it, and the entrypoint
-    # retries prisma migrate deploy until Postgres accepts connections
     depends_on:
-      - db
+      permissions:
+        condition: service_completed_successfully
+      # Without the wait, the first migrate deploy fails and retries, printing connection errors
+      db:
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -102,7 +138,6 @@ services:
       # Room for the first start, which installs the packages before the app answers. A passing
       # check ends the start period early, so later starts don't wait for it.
       start_period: 600s
-      start_interval: 1s
 
   db:
     image: postgres:16-alpine
@@ -113,12 +148,13 @@ services:
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      # Over TCP: on the first boot, initdb runs a temporary server on the Unix socket only, so a
+      # socket check would pass before the real server is up
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 30s
-      start_interval: 1s
 
 volumes:
   pg_data:
