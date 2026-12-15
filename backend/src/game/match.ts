@@ -84,7 +84,7 @@ export class Match {
     this.bot = bot;
   }
 
-  // The dealer's seed, for the server log only
+  // The dealer's seed, server-side only (server log and matchStarted); never sent to clients
   get seed(): number | null {
     return this.engine.seed;
   }

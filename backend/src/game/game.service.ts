@@ -10,12 +10,14 @@ import {
   type LobbyErrorPayload,
   type LobbyRoomPayload,
   type LobbyRoomUpdatedPayload,
+  type MatchResult,
   type ShotTarget,
   type UserId,
 } from "@pointblank/shared";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Server, Socket } from "socket.io";
 import type { Roster } from "./engine";
+import { GameEventBus, type MatchInfo, type MatchUpdatesEvent } from "./events";
 import {
   BOT_FACTORY,
   DEALER_FACTORY,
@@ -43,6 +45,18 @@ const SHOT_REFUSAL_MAP: Readonly<Record<ShotRefusal, { code: GameErrorCode; mess
   turn_over: { code: "TURN_OVER", message: "That turn is over" },
 };
 
+// What the service keeps about a running match for its events (GameEvents).
+// Present in `matchMeta` once `matchStarted` has gone out: a match that fails to start is never
+// entered and sends no event at all.
+type MatchMeta = {
+  readonly info: MatchInfo;
+  // On the monotonic clock, for the match's duration
+  readonly startedAtMs: number;
+  // The result of the match_end last published. matchEnded repeats it, so it never contradicts
+  // the batches; a match that closes without one ends as terminated by the server.
+  endResult?: MatchResult;
+};
+
 // Socket.IO room for a lobby room. Every socket also sits in a private Socket.IO room named
 // after its id; ids never contain ":", so a player-chosen roomId can't address another socket.
 function channel(roomId: string): string {
@@ -59,6 +73,9 @@ export class GameService implements OnModuleDestroy {
   private rooms = new Map<string, Map<string, string>>();
   // roomId -> the running match; closeRoom disposes it and drops it.
   private matches = new Map<string, Match>();
+  // What the events of each match need. Keyed by the match itself, so it can't drift from
+  // `matches`: a match that is no longer in `matches` publishes nothing (see publishUpdates).
+  private matchMeta = new WeakMap<Match, MatchMeta>();
   // userId -> the room of the match waiting for that user, while their seat's socket is gone.
   // A user holds at most one seat, so this is how a new socket finds its match. The match
   // itself holds the away timer.
@@ -75,11 +92,12 @@ export class GameService implements OnModuleDestroy {
     @Inject(DEALER_FACTORY) private readonly dealerFactory: DealerFactory,
     @Inject(BOT_FACTORY) private readonly botFactory: BotFactory,
     @Inject(MATCH_CLOCK) private readonly clockConfig: MatchClockConfig,
+    private readonly events: GameEventBus,
   ) {}
 
   // Nest calls this before it closes the sockets, so their events still arrive afterwards:
   // `destroyed` makes the handlers ignore disconnects and refuse new rooms, or each could start
-  // a timer that outlives the app
+  // a timer that outlives the app. Running matches don't end here, so they send no matchEnded.
   onModuleDestroy(): void {
     this.destroyed = true;
     for (const match of this.matches.values()) {
@@ -458,6 +476,31 @@ export class GameService implements OnModuleDestroy {
     players: Map<string, string>,
     botDifficulty?: BotDifficulty,
   ): void {
+    const opened = this.openMatch(roomId, players, botDifficulty);
+    if (!opened) {
+      return;
+    }
+    // The match has started: whatever fails from here on ends it with server_error, and its
+    // events say so. Its first batch goes out with matchStarted, so a listener that publishes
+    // on matchStarted can't get its event in between.
+    const { match, meta, payload } = opened;
+    this.matchMeta.set(match, meta);
+    this.events.publishAll([
+      ["matchStarted", { match: meta.info, seed: match.seed }],
+      ["matchUpdates", this.updatesEvent(meta.info, payload, meta.info.startedAt)],
+    ]);
+    if (this.matches.get(roomId) === match) {
+      this.runOrAbort(match, "opening bot notification failed", () => match.showBot(payload.updates));
+    }
+  }
+
+  // Sets the match up and sends the room its opening batch. If any of that fails, the room hears
+  // lobby:error and closes, the match never started, and it returns null.
+  private openMatch(
+    roomId: string,
+    players: Map<string, string>,
+    botDifficulty?: BotDifficulty,
+  ): { match: Match; meta: MatchMeta; payload: GameUpdatesPayload } | null {
     const matchId = randomUUID();
     try {
       const [first, second] = players.keys();
@@ -479,15 +522,23 @@ export class GameService implements OnModuleDestroy {
           awayRanOut: (playerId) => this.onAwayRanOut(match, playerId),
         },
       );
-      // In the map before the first timer is armed, so closeRoom disposes it whatever fails next
+      const startedAtMs = nowMs();
+      const meta: MatchMeta = {
+        // Frozen copies: listeners must not reach the roster the match itself holds
+        info: Object.freeze({ matchId, roomId, players: Object.freeze<Roster>([...roster]), startedAt: new Date() }),
+        startedAtMs,
+      };
+      // In `matches` before the first timer is armed, so closeRoom disposes it whatever fails next
       this.matches.set(roomId, match);
-      const payload = match.open(nowMs());
+      const payload = match.open(startedAtMs);
       this.logger.log(
         match.seed === null
           ? `Match ${matchId} started in room ${roomId}`
           : `Match ${matchId} started in room ${roomId} (seed ${match.seed})`,
       );
-      this.broadcast(match, payload);
+      // Not broadcast(): the bot sees this batch only once the match is announced
+      this.server.to(channel(roomId)).emit("game:updates", payload);
+      return { match, meta, payload };
     } catch (error) {
       this.logger.error(`Failed to start match ${matchId} in room ${roomId}`, error);
       try {
@@ -498,6 +549,7 @@ export class GameService implements OnModuleDestroy {
       } finally {
         this.closeRoom(roomId);
       }
+      return null;
     }
   }
 
@@ -509,6 +561,9 @@ export class GameService implements OnModuleDestroy {
     try {
       this.server.to(channel(match.roomId)).emit("game:updates", payload);
     } finally {
+      // After the room, so listeners don't delay the players. Published even if sending failed:
+      // the engine committed the batch, and matchEnded must find it already out
+      this.publishUpdates(match, payload);
       if (ended) {
         this.closeRoom(match.roomId);
       }
@@ -545,7 +600,11 @@ export class GameService implements OnModuleDestroy {
       if (engineError !== undefined) {
         this.logger.error(`Match ${match.id} in room ${roomId}: engine terminate failed`, engineError);
       }
-      this.server.to(channel(roomId)).emit("game:updates", payload);
+      try {
+        this.server.to(channel(roomId)).emit("game:updates", payload);
+      } finally {
+        this.publishUpdates(match, payload);
+      }
     } catch (emitError) {
       this.logger.error(`Match ${match.id} in room ${roomId}: failed to emit termination`, emitError);
     } finally {
@@ -572,22 +631,67 @@ export class GameService implements OnModuleDestroy {
   }
 
   // A finished match closes its room: everyone left in it is unseated and may create or join another.
+  // The bookkeeping goes first, so nothing that throws below can leave a seat or a stand-in behind.
   private closeRoom(roomId: string): void {
-    // No timer of this match may fire later, the bot's included
-    this.matches.get(roomId)?.dispose();
+    const match = this.matches.get(roomId);
+    const meta = match && this.matchMeta.get(match);
+    const seats = this.rooms.get(roomId);
     for (const [playerId, awaitingRoomId] of this.awaitingReconnect) {
       if (awaitingRoomId === roomId) {
         this.awaitingReconnect.delete(playerId);
       }
     }
     // Whoever is still seated loses the seat here, and with it any stand-in
-    for (const playerId of this.rooms.get(roomId)?.keys() ?? []) {
+    for (const playerId of seats?.keys() ?? []) {
       this.standIns.delete(playerId);
     }
-    this.server.in(channel(roomId)).socketsLeave(channel(roomId));
     this.rooms.delete(roomId);
     this.matches.delete(roomId);
+    // No timer of this match may fire later, the bot's included
+    try {
+      match?.dispose();
+    } catch (error) {
+      this.logger.error(`Room ${roomId}: disposing match ${match?.id} failed`, error);
+    }
+    try {
+      this.server.in(channel(roomId)).socketsLeave(channel(roomId));
+    } catch (error) {
+      this.logger.error(`Room ${roomId}: emptying the room failed`, error);
+    }
     this.logger.log(`Room ${roomId} closed`);
+    if (match && meta) {
+      this.events.publish("matchEnded", {
+        match: meta.info,
+        result: meta.endResult ?? { kind: "terminated", reason: "server_error" },
+        endedAt: new Date(),
+        durationMs: Math.max(0, nowMs() - meta.startedAtMs),
+      });
+    }
+  }
+
+  // Publishes a batch of the match as matchUpdates, once its matchStarted went out and while it
+  // is still its room's match
+  private publishUpdates(match: Match, payload: GameUpdatesPayload): void {
+    const meta = this.matchMeta.get(match);
+    if (!meta || this.matches.get(match.roomId) !== match) {
+      return;
+    }
+    const last = payload.updates.at(-1);
+    if (last?.type === "match_end") {
+      meta.endResult = last.result;
+    }
+    this.events.publish("matchUpdates", this.updatesEvent(meta.info, payload, new Date()));
+  }
+
+  private updatesEvent(info: MatchInfo, payload: GameUpdatesPayload, at: Date): MatchUpdatesEvent {
+    return {
+      match: info,
+      // Already deeply frozen by gameUpdatesSchema
+      updates: payload.updates,
+      turn: payload.turn,
+      timedOut: payload.timedOut,
+      at,
+    };
   }
 
   private broadcastPlayers(roomId: string): void {

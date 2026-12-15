@@ -6,6 +6,8 @@ import {
   gamePlayerReconnectedSchema,
   gameSnapshotSchema,
   gameUpdatesSchema,
+  getBotDifficulty,
+  isBotPlayer,
   runningMatchSnapshotSchema,
   type BotDifficulty,
   type BotId,
@@ -23,6 +25,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lastTurn, shoot, shotRefused } from "../../test/game-shots";
+import { expectLifecycle, GameEventLog, publishedBatches, receivedBatches } from "../../test/game-events";
 import { scriptedDealer } from "../../test/scripted-dealer";
 import { listen, settle, TestPlayer } from "../../test/socket-client";
 import { AUTH_COOKIE } from "../auth/auth-cookie";
@@ -944,5 +947,105 @@ describe("error handling and shutdown", () => {
     await settle(160);
     expect(onShoot).not.toHaveBeenCalled();
     expect(forfeitSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("game events (GAME_EVENTS)", () => {
+  it("a bot match played to the end: the human and the bot in players, every batch the human got", async () => {
+    await startApp({ dealerFactory: scripted([sixLive], 1) });
+    const log = GameEventLog.of(app!);
+    const human = await connect();
+    const { mark, roomId, humanId, botId, matchId } = await startBotMatch(human, { difficulty: "hard" });
+
+    // Shoots whenever the bot hands the turn back, until the match ends
+    let seen = 1;
+    for (let turns = 0; ; turns++) {
+      expect(turns).toBeLessThan(30);
+      const last = await human.waitFor(() => {
+        const batches = gameUpdatesSince(human, mark);
+        const tail = batches.at(-1)?.updates.at(-1);
+        const ready =
+          batches.length > seen &&
+          (tail?.type === "match_end" || (tail?.type === "turn_start" && tail.playerId === humanId));
+        return ready ? batches.at(-1) : undefined;
+      }, "the human's turn or match_end");
+      seen = gameUpdatesSince(human, mark).length;
+      if (last.updates.at(-1)?.type === "match_end") {
+        break;
+      }
+      human.emit("game:shoot", { matchId, target: "opponent", turn: lastTurn(human) });
+    }
+
+    const { started, batches, ended } = await expectLifecycle(log, matchId);
+    expect(started.match).toEqual({ matchId, roomId, players: [humanId, botId], startedAt: expect.any(Date) });
+    expect(started.match.players.map(isBotPlayer)).toEqual([false, true]);
+    expect(started.match.players.map((id) => getBotDifficulty(id))).toEqual([null, "hard"]);
+    expect(ended.result).toEqual({
+      kind: "completed",
+      winnerId: botId,
+      roundWins: { [humanId]: 1, [botId]: 2 },
+    });
+    expect(receivedBatches(human, matchId)).toEqual(publishedBatches(batches));
+  });
+
+  it("the bot failing mid-match: the terminating batch, then matchEnded with server_error", async () => {
+    await startApp({
+      dealerFactory: scripted([["live", "blank"]], 1),
+      botFactory: (difficulty, handlers) => {
+        const bot = new Bot(difficulty);
+        vi.spyOn(bot, "chooseTarget").mockImplementation(() => {
+          throw new Error("bot decision boom");
+        });
+        return new BotSession(bot, handlers, () => 0);
+      },
+    });
+    const log = GameEventLog.of(app!);
+    const human = await connect();
+    const { matchId } = await startBotMatch(human, { difficulty: "normal" });
+
+    const { batches, ended } = await expectLifecycle(log, matchId);
+    expect(ended.result).toEqual({ kind: "terminated", reason: "server_error" });
+    expect(batches).toHaveLength(2);
+    await human.waitFor(() => receivedBatches(human, matchId).length === 2, "the terminating batch");
+    expect(receivedBatches(human, matchId)).toEqual(publishedBatches(batches));
+  });
+
+  it("the bot failing on the opening batch: the match had started, so it ends with server_error", async () => {
+    await startApp({
+      botFactory: (difficulty, handlers) => {
+        const session = new BotSession(new Bot(difficulty), handlers, () => 0);
+        vi.spyOn(session, "receive").mockImplementation(() => {
+          throw new Error("receive boom");
+        });
+        return session;
+      },
+    });
+    const log = GameEventLog.of(app!);
+    const human = await connect();
+    const { matchId } = await startBotMatch(human, { difficulty: "normal" });
+
+    const { batches, ended } = await expectLifecycle(log, matchId);
+    expect(ended.result).toEqual({ kind: "terminated", reason: "server_error" });
+    expect(batches).toHaveLength(2);
+    await human.waitFor(() => receivedBatches(human, matchId).length === 2, "the terminating batch");
+    expect(receivedBatches(human, matchId)).toEqual(publishedBatches(batches));
+    expect(human.received.some(({ event }) => event === "lobby:error"), "not a failed start").toBe(false);
+  });
+
+  it("BOT_FACTORY failing at the start: no event at all", async () => {
+    await startApp({
+      botFactory: () => {
+        throw new Error("bot factory boom");
+      },
+    });
+    const log = GameEventLog.of(app!);
+    const human = await connect();
+
+    await expect(
+      human.send<LobbyErrorPayload>("lobby:play_bot", {}, "lobby:error"),
+    ).resolves.toEqual({ message: "Failed to start match" });
+    await settle();
+
+    expect(log.events).toEqual([]);
   });
 });
