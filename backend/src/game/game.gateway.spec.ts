@@ -22,14 +22,17 @@ import {
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lastTurn, shoot, shotRefused } from "../../test/game-shots";
+import { expectLifecycle, GameEventLog, publishedBatches, receivedBatches } from "../../test/game-events";
 import { scriptedDealer } from "../../test/scripted-dealer";
 import { listen, settle, TestPlayer } from "../../test/socket-client";
 import { AUTH_COOKIE } from "../auth/auth-cookie";
 import { GameEngine, MAX_SEED, RandomDealer, type Dealer } from "./engine";
+import { GAME_EVENTS, type GameEvents, type MatchUpdatesEvent } from "./events";
 import { GameGateway } from "./game.gateway";
 import { GameModule } from "./game.module";
 import { GameService } from "./game.service";
 import { DEALER_FACTORY, type DealerFactory } from "./game.tokens";
+import { Match } from "./match";
 import { MATCH_CLOCK, MatchClock, type MatchClockConfig } from "./match-clock";
 
 // Real Socket.IO server and clients: a fresh GameModule app per test, so rooms never leak between tests
@@ -48,6 +51,8 @@ function scripted(loadouts: Shell[][], starter: 0 | 1 = 0): DealerFactory {
 // unless a test shortens it
 const TEST_CLOCK: MatchClockConfig = { turnMs: 10_000, roundHeadStartMs: 2_000, awayBudgetMs: 150, minAwayChargeMs: 0 };
 const TEST_AWAY_BUDGET_MS = TEST_CLOCK.awayBudgetMs;
+// A turn clock short enough that the tests can let it run out
+const FAST_CLOCK: MatchClockConfig = { turnMs: 150, roundHeadStartMs: 0, awayBudgetMs: 150, minAwayChargeMs: 0 };
 
 type StartAppOptions = {
   dealerFactory?: DealerFactory;
@@ -2018,8 +2023,6 @@ describe("turn clock", () => {
 });
 
 describe("turn timeouts", () => {
-  // A clock short enough that the tests can let it run out
-  const FAST_CLOCK: MatchClockConfig = { turnMs: 150, roundHeadStartMs: 0, awayBudgetMs: 150, minAwayChargeMs: 0 };
   // For tests that need a few round trips inside one turn: room for a slow runner
   const ROOMY_CLOCK: MatchClockConfig = { ...FAST_CLOCK, turnMs: 400 };
 
@@ -2356,5 +2359,424 @@ describe("server lifecycle", () => {
     timers.mockRestore();
     expect(turnTimers, "turn timers set during shutdown").toEqual([]);
     expect(b.received.some(({ event }) => event === "game:updates"), "no match started").toBe(false);
+  });
+});
+
+describe("game events (GAME_EVENTS)", () => {
+  // Every batch the bus published reached both players, and nothing else did
+  function expectBothReceived(log: GameEventLog, batches: MatchUpdatesEvent[], a: TestPlayer, b: TestPlayer) {
+    const matchId = batches[0].match.matchId;
+    expect(log.events.every(({ event }) => event.match.matchId === matchId), "only this match").toBe(true);
+    expect(receivedBatches(a, matchId)).toEqual(publishedBatches(batches));
+    expect(receivedBatches(b, matchId)).toEqual(publishedBatches(batches));
+  }
+
+  function forfeitBy(loserId: string, winnerId: string) {
+    return { kind: "forfeit", winnerId, roundWins: { [loserId]: 0, [winnerId]: 0 } };
+  }
+
+  const serverError = { kind: "terminated", reason: "server_error" };
+
+  it("a match played to the end: matchStarted, every batch the room got, then matchEnded with the win", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0) });
+    const log = GameEventLog.of(app);
+    const { a, b, aId, bId, matchId } = await startMatch();
+    await winRound(a, b, matchId); // round 2: b opens
+    await play(b, a, matchId, "self"); // b 2 HP
+    await play(a, b, matchId, "opponent"); // b 1 HP
+    await play(b, a, matchId, "opponent"); // a 2 HP, a's turn
+    const final = await play(a, b, matchId, "opponent");
+    expect(endsMatch(final)).toBe(true);
+
+    const { started, batches, ended } = await expectLifecycle(log, matchId);
+    expect(started).toEqual({
+      match: { matchId, roomId: "room-1", players: [aId, bId], startedAt: expect.any(Date) },
+      seed: null,
+    });
+    expect(ended.result).toEqual({ kind: "completed", winnerId: aId, roundWins: { [aId]: 2, [bId]: 0 } });
+    expect(batches.every(({ timedOut }) => !timedOut)).toBe(true);
+    expectBothReceived(log, batches, a, b);
+  });
+
+  it("matchStarted carries the dealer's seed, which stays off the wire", async () => {
+    await restartApp({ dealerFactory: () => new RandomDealer({ seed: 1234 }) });
+    const log = GameEventLog.of(app);
+    const { matchId, updatesForA } = await startMatch();
+
+    await vi.waitFor(() => expect(log.kinds(matchId)).toEqual(["matchStarted", "matchUpdates"]));
+    expect(log.events[0]).toMatchObject({ kind: "matchStarted", event: { seed: 1234 } });
+    expectNoPrivateEngineFields(updatesForA);
+  });
+
+  it("a player leaving mid-match: matchEnded with the forfeit", async () => {
+    const log = GameEventLog.of(app);
+    const { a, b, aId, bId, matchId } = await startMatch();
+
+    const ended = a.next<GameUpdatesPayload>("game:updates");
+    await b.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
+    await ended;
+
+    const lifecycle = await expectLifecycle(log, matchId);
+    expect(lifecycle.ended.result).toEqual(forfeitBy(bId, aId));
+    expect(receivedBatches(a, matchId)).toEqual(publishedBatches(lifecycle.batches));
+    expect(receivedBatches(b, matchId), "the leaver missed only the forfeit").toEqual(
+      publishedBatches(lifecycle.batches.slice(0, -1)),
+    );
+  });
+
+  it("an away budget running out: matchEnded with the forfeit", async () => {
+    const log = GameEventLog.of(app);
+    const { a, b, aId, bId, matchId } = await startMatch();
+
+    const ended = a.next<GameUpdatesPayload>("game:updates");
+    b.disconnect();
+    await ended;
+
+    const lifecycle = await expectLifecycle(log, matchId);
+    expect(lifecycle.ended.result).toEqual(forfeitBy(bId, aId));
+    expect(lifecycle.ended.durationMs, "the away budget passed").toBeGreaterThanOrEqual(TEST_AWAY_BUDGET_MS - 20);
+    expect(receivedBatches(a, matchId)).toEqual(publishedBatches(lifecycle.batches));
+  });
+
+  it("a drop with no away time left: matchEnded with the forfeit at once", async () => {
+    await restartApp({ clock: { ...TEST_CLOCK, awayBudgetMs: 0 } });
+    const log = GameEventLog.of(app);
+    const { a, b, aId, bId, matchId } = await startMatch();
+
+    const ended = a.next<GameUpdatesPayload>("game:updates");
+    b.disconnect();
+    await ended;
+
+    const lifecycle = await expectLifecycle(log, matchId);
+    expect(lifecycle.ended.result).toEqual(forfeitBy(bId, aId));
+    expect(receivedBatches(a, matchId)).toEqual(publishedBatches(lifecycle.batches));
+  });
+
+  it("turn timeouts: the self-shots come with timedOut, and a second timeout in a row forfeits", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock: FAST_CLOCK });
+    const log = GameEventLog.of(app);
+    const { a, b, aId, bId, matchId } = await startMatch();
+
+    const { batches, ended } = await expectLifecycle(log, matchId);
+    expect(batches.map(({ timedOut }) => timedOut)).toEqual([false, true, true, false]);
+    expect(batches[1].updates[0]).toMatchObject({ type: "shot_outcome", shooterId: aId, targetId: aId });
+    expect(batches[2].updates[0]).toMatchObject({ type: "shot_outcome", shooterId: bId, targetId: bId });
+    expect(batches.map(({ turn }) => turn)).toEqual([1, 2, 3, null]);
+    expect(ended.result).toEqual(forfeitBy(aId, bId));
+    await a.waitFor(() => receivedBatches(a, matchId).length === 4, "every batch for a");
+    await b.waitFor(() => receivedBatches(b, matchId).length === 4, "every batch for b");
+    expectBothReceived(log, batches, a, b);
+  });
+
+  it("a dealer failing at the start: no event at all", async () => {
+    await restartApp({
+      dealerFactory: () => ({
+        dealLoadout: () => {
+          throw new Error("dealer boom");
+        },
+        roll: () => 0,
+      }),
+    });
+    const log = GameEventLog.of(app);
+    const a = await connect();
+    const b = await connect();
+    await createRoom(a, "room-1");
+
+    const error = a.next<LobbyErrorPayload>("lobby:error");
+    await joinRoom(b, "room-1");
+    await error;
+    await settle();
+
+    expect(log.events).toEqual([]);
+  });
+
+  it("the opening batch failing to send: no event at all", async () => {
+    const log = GameEventLog.of(app);
+    const sent = failFirstBroadcastWhere(() => true);
+    const a = await connect();
+    const b = await connect();
+    await createRoom(a, "room-1");
+
+    const error = a.next<LobbyErrorPayload>("lobby:error");
+    await joinRoom(b, "room-1");
+    await expect(error).resolves.toEqual({ message: "Failed to start match" });
+    await settle();
+
+    expect(sent, "the opening batch was tried").toHaveLength(1);
+    expect(log.events).toEqual([]);
+    await expectRoomClosed(a, b);
+  });
+
+  it("a dealer failing mid-match: the terminating batch, then matchEnded with server_error", async () => {
+    let deals = 0;
+    await restartApp({
+      dealerFactory: () => ({
+        dealLoadout: () => {
+          deals += 1;
+          if (deals === 1) {
+            return ["blank", "blank"];
+          }
+          throw new Error("reload dealer boom");
+        },
+        roll: () => 0,
+      }),
+    });
+    const log = GameEventLog.of(app);
+    const { a, b, matchId } = await startMatch();
+    await play(a, b, matchId, "self");
+
+    await play(a, b, matchId, "self");
+
+    const { batches, ended } = await expectLifecycle(log, matchId);
+    expect(ended.result).toEqual(serverError);
+    expect(batches).toHaveLength(3);
+    expectBothReceived(log, batches, a, b);
+  });
+
+  it("listeners that throw or reject don't stop the room from hearing the match or closing", async () => {
+    const bus = app.get<GameEvents>(GAME_EVENTS);
+    const thrown: string[] = [];
+    bus.subscribe({
+      matchStarted: () => {
+        thrown.push("matchStarted");
+        throw new Error("listener boom");
+      },
+      matchUpdates: () => {
+        thrown.push("matchUpdates");
+        throw new Error("listener boom");
+      },
+      matchEnded: async () => {
+        thrown.push("matchEnded");
+        throw new Error("async listener boom");
+      },
+    });
+    const log = GameEventLog.of(app);
+    const { a, b, aId, bId, matchId } = await startMatch();
+
+    const ended = a.next<GameUpdatesPayload>("game:updates");
+    await b.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
+    await expect(ended).resolves.toMatchObject({ updates: [{ type: "match_end" }] });
+
+    const lifecycle = await expectLifecycle(log, matchId);
+    expect(thrown).toEqual(["matchStarted", "matchUpdates", "matchUpdates", "matchEnded"]);
+    expect(lifecycle.ended.result).toEqual(forfeitBy(bId, aId));
+    await expectRoomClosed(a, b);
+  });
+
+  it("a match-ending batch that fails to send still goes out as matchUpdates before matchEnded", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0), clock: FAST_CLOCK });
+    const log = GameEventLog.of(app);
+    const sent = failFirstBroadcastWhere(endsMatch);
+    const { a, b, aId, bId, matchId } = await startMatch();
+
+    const { batches, ended } = await expectLifecycle(log, matchId);
+    expect(ended.result, "the forfeit, not a server_error").toEqual(forfeitBy(aId, bId));
+    expect(publishedBatches(batches.slice(-1))).toEqual([
+      { updates: [{ type: "match_end", result: forfeitBy(aId, bId) }], turn: null, timedOut: false },
+    ]);
+    expect(sent.filter(endsMatch), "tried once, and never terminated").toHaveLength(1);
+    expect(receivedBatches(a, matchId), "everything but the unsent forfeit").toEqual(
+      publishedBatches(batches.slice(0, -1)),
+    );
+    await expectRoomClosed(a, b);
+  });
+
+  it("a mid-match batch that fails to send: it, then the terminating batch, then matchEnded with server_error", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0) });
+    const log = GameEventLog.of(app);
+    const { a, b, matchId } = await startMatch();
+    const sent = failFirstBroadcastWhere((payload) => !endsMatch(payload));
+
+    await Promise.all([shoot(a, matchId, "opponent"), b.next<GameUpdatesPayload>("game:updates")]);
+
+    const { batches, ended } = await expectLifecycle(log, matchId);
+    expect(ended.result).toEqual(serverError);
+    expect(batches).toHaveLength(3);
+    expect(publishedBatches([batches[1]]), "the shot the engine committed").toEqual([
+      { updates: sent[0].updates, turn: 2, timedOut: false },
+    ]);
+    expect(batches[2].updates).toEqual([{ type: "match_end", result: serverError }]);
+    expect(receivedBatches(a, matchId), "everything but the unsent shot").toEqual(
+      publishedBatches([batches[0], batches[2]]),
+    );
+    await expectRoomClosed(a, b);
+  });
+
+  it("every batch is sent to the room before it is published to listeners", async () => {
+    await restartApp({ dealerFactory: scripted([sixLive], 0) });
+    const log = GameEventLog.of(app);
+    const order: string[] = [];
+    const { server } = app.get(GameGateway);
+    const to = server.to.bind(server);
+    vi.spyOn(server, "to").mockImplementation((room) => {
+      const operator = to(room);
+      return new Proxy(operator, {
+        get(target, key, receiver) {
+          if (key !== "emit") {
+            return Reflect.get(target, key, receiver);
+          }
+          return (event: string, ...args: unknown[]) => {
+            if (event === "game:updates") {
+              order.push("sent");
+            }
+            return target.emit(event, ...args);
+          };
+        },
+      });
+    });
+    app.get<GameEvents>(GAME_EVENTS).subscribe({
+      matchUpdates: () => {
+        order.push("published");
+      },
+    });
+
+    const { a, b, matchId } = await startMatch();
+    await play(a, b, matchId, "opponent");
+    vi.spyOn(MatchClock.prototype, "startAway").mockImplementation(() => {
+      throw new Error("away boom");
+    });
+    b.disconnect();
+
+    await expectLifecycle(log, matchId);
+    expect(order, "opening batch, normal broadcast, and abort termination").toEqual([
+      "sent",
+      "published",
+      "sent",
+      "published",
+      "sent",
+      "published",
+    ]);
+    await expectRoomClosed(a, await connect());
+  });
+
+  it("a terminating batch that fails to send still goes out as matchUpdates before matchEnded", async () => {
+    const log = GameEventLog.of(app);
+    const { a, b, matchId } = await startMatch();
+    const sent = failFirstBroadcastWhere(endsMatch);
+    vi.spyOn(MatchClock.prototype, "startAway").mockImplementation(() => {
+      throw new Error("away boom");
+    });
+
+    b.disconnect();
+
+    const { batches, ended } = await expectLifecycle(log, matchId);
+    expect(ended.result).toEqual(serverError);
+    expect(batches).toHaveLength(2);
+    expect(batches[1].updates).toEqual([{ type: "match_end", result: serverError }]);
+    expect(sent.filter(endsMatch)).toHaveLength(1);
+    expect(receivedBatches(a, matchId), "only the opening batch, not the unsent termination").toEqual(
+      publishedBatches([batches[0]]),
+    );
+    await expectRoomClosed(a, await connect());
+  });
+
+  it("a match that closes without its end going out: matchEnded with server_error", async () => {
+    const log = GameEventLog.of(app);
+    const { a, b, matchId } = await startMatch();
+    vi.spyOn(MatchClock.prototype, "startAway").mockImplementation(() => {
+      throw new Error("away boom");
+    });
+    vi.spyOn(Match.prototype, "terminate").mockImplementation(() => {
+      throw new Error("terminate boom");
+    });
+
+    b.disconnect();
+
+    await vi.waitFor(() => expect(log.kinds(matchId)).toContain("matchEnded"));
+    await settle(20);
+    expect(log.kinds(matchId)).toEqual(["matchStarted", "matchUpdates", "matchEnded"]);
+    expect(log.events.at(-1)).toMatchObject({ kind: "matchEnded", event: { result: serverError } });
+    await expectRoomClosed(a, await connect());
+  });
+
+  it("a new match in a room that already hosted one has events of its own", async () => {
+    const log = GameEventLog.of(app);
+    const first = await startMatch("room-1");
+    const firstEnded = first.a.next<GameUpdatesPayload>("game:updates");
+    await first.b.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
+    await firstEnded;
+    const second = await startMatch("room-1");
+    const secondEnded = second.a.next<GameUpdatesPayload>("game:updates");
+    await second.b.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
+    await secondEnded;
+
+    const one = await expectLifecycle(log, first.matchId);
+    const two = await expectLifecycle(log, second.matchId);
+    expect(two.started.match).toMatchObject({ roomId: "room-1", players: [second.aId, second.bId] });
+    expect(one.ended.result).toEqual(forfeitBy(first.bId, first.aId));
+    expect(two.ended.result).toEqual(forfeitBy(second.bId, second.aId));
+    expect(log.events.map(({ event }) => event.match.matchId), "the first match over before the second").toEqual([
+      ...Array<string>(4).fill(first.matchId),
+      ...Array<string>(4).fill(second.matchId),
+    ]);
+  });
+
+  it("each match in its own room has its own events", async () => {
+    const log = GameEventLog.of(app);
+    const first = await startMatch("room-1");
+    const second = await startMatch("room-2");
+
+    const ended = second.b.next<GameUpdatesPayload>("game:updates");
+    await second.a.send("lobby:leave_room", { roomId: "room-2" }, "lobby:room_left");
+    await ended;
+
+    const { started } = await expectLifecycle(log, second.matchId);
+    expect(started.match).toMatchObject({ roomId: "room-2", players: [second.aId, second.bId] });
+    expect(log.kinds(first.matchId)).toEqual(["matchStarted", "matchUpdates"]);
+  });
+
+  it("a matchStarted listener disconnecting a player with no away budget still preserves event order", async () => {
+    await restartApp({ clock: { ...TEST_CLOCK, awayBudgetMs: 0 } });
+    const events = app.get<GameEvents>(GAME_EVENTS);
+    const server = app.get(GameGateway).server;
+    events.subscribe({
+      matchStarted: () => {
+        for (const socket of server.sockets.sockets.values()) {
+          socket.disconnect(true);
+        }
+      },
+    });
+    const log = GameEventLog.of(app);
+    const { matchId } = await startMatch();
+
+    const { batches, ended } = await expectLifecycle(log, matchId);
+    expect(batches).toHaveLength(2);
+    expect(batches[0].updates.at(-1)?.type).toBe("turn_start");
+    expect(ended.result.kind).toBe("forfeit");
+  });
+
+  it("closeRoom still publishes matchEnded when dispose() or socketsLeave() throws", async () => {
+    const log = GameEventLog.of(app);
+    const first = await startMatch("room-1");
+    const disposeSpy = vi.spyOn(Match.prototype, "dispose").mockImplementationOnce(() => {
+      throw new Error("dispose boom");
+    });
+
+    await first.b.send("lobby:leave_room", { roomId: "room-1" }, "lobby:room_left");
+    const firstLifecycle = await expectLifecycle(log, first.matchId);
+    expect(firstLifecycle.ended.result).toEqual(forfeitBy(first.bId, first.aId));
+    expect(disposeSpy).toHaveBeenCalledOnce();
+
+    const second = await startMatch("room-2");
+    const server = app.get(GameGateway).server;
+    const inSpy = vi.spyOn(server, "in").mockImplementationOnce(() => {
+      throw new Error("socketsLeave boom");
+    });
+
+    await second.b.send("lobby:leave_room", { roomId: "room-2" }, "lobby:room_left");
+    const secondLifecycle = await expectLifecycle(log, second.matchId);
+    expect(secondLifecycle.ended.result).toEqual(forfeitBy(second.bId, second.aId));
+    expect(inSpy).toHaveBeenCalledOnce();
+  });
+
+  it("closing the app mid-match sends no matchEnded", async () => {
+    const log = GameEventLog.of(app);
+    const { matchId } = await startMatch();
+
+    await app.close();
+    await settle(20);
+
+    expect(log.kinds(matchId)).toEqual(["matchStarted", "matchUpdates"]);
+    await startApp(); // afterEach closes it
   });
 });
