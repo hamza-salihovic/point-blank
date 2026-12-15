@@ -1,8 +1,8 @@
-// Checks the dev stack's Make and Compose wiring: .env bootstrap, rootless detection, ports,
+// Checks the dev stack's Make and Compose wiring: .env bootstrap, LAN and rootless detection, ports,
 // restart labels, the npm volume repair and make test's isolation. It runs Make against the real
 // Compose parser without starting containers or needing a school PC.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync,
 } from "node:fs";
@@ -45,17 +45,35 @@ case "$1 $2" in
   "info "*) echo "$SECURITY_OPTIONS"; exit 0 ;;
   "compose build") touch built; exit 0 ;;
   "compose up")
+    if [ "$FAIL" = up ]; then exit 1; fi
     test "$COMPOSE_ANSI" = never || { echo "Expected line-by-line Compose output" >&2; exit 1; }
     case " $* " in *" --build "*) ;; *) exit 1 ;; esac ;;
   "compose run")
     test -f built || exit 1
     printf '%s\\n' "$@" > test-args ;;
   "compose port") echo "127.0.0.1:$PUBLISHED_PORT"; exit 0 ;;
+  "compose exec")
+    test -z "$PUBLIC_HOST" || { echo "Redundant PUBLIC_HOST lookup" >&2; exit 1; }
+    test "$*" = "compose exec -T proxy printenv PUBLIC_HOST" || exit 1
+    node -p 'require("./config.json").services.proxy.environment.PUBLIC_HOST'
+    exit 0 ;;
+  "compose logs") echo "$*"; exit 0 ;;
   *) exit 1 ;;
 esac
 PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
 `, { mode: 0o755 });
-  writeFileSync(join(dir, "curl"), '#!/bin/sh\nfor url do :; done\necho "$url" >> probe\n', { mode: 0o755 });
+  // The failed probe exercises Make's retry loop without waiting two seconds per attempt.
+  writeFileSync(join(dir, "sleep"), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  writeFileSync(join(dir, "curl"), '#!/bin/sh\nfor url do :; done\necho "$url" >> probe\ntest "$FAIL" != curl\n', { mode: 0o755 });
+
+  // Supply the host's route without relying on the CI runner's network.
+  function stub(name, body) {
+    writeFileSync(join(dir, name), "#!/bin/sh\n" + body + "\n", { mode: 0o755 });
+  }
+  stub("uname", 'echo "${TEST_OS:-Linux}"');
+  stub("ip", 'test "$1 $2 $3" = "-4 route get" && echo "$4 via 10.11.0.1 dev eno1 src 10.11.5.42 uid 102274"');
+  stub("route", 'test "$*" = "-n get default" && echo "  interface: en0"');
+  stub("ipconfig", 'test "$*" = "getifaddr en0" && echo "192.168.1.42"');
 
   const original = readFileSync(".env.example", "utf8") + "\nHOST_UID=102274\nHOST_GID=4224\n";
   const env = {
@@ -63,7 +81,14 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
     PATH: dir + ":" + process.env.PATH,
     ORIGINAL_PATH: process.env.PATH,
   };
-  function check(target, rootless, http, https, overrides = "") {
+  function check(target, {
+    rootless = false,
+    http = rootless ? "8080" : "80",
+    https = rootless ? "8443" : "443",
+    overrides = "",
+    lanUrl = "",
+    extraEnv = {},
+  } = {}) {
     writeFileSync(join(dir, ".env"), original + overrides);
     writeFileSync(join(dir, "probe"), "");
     const stdout = execFileSync("make", [target], {
@@ -71,6 +96,7 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
       encoding: "utf8",
       env: {
         ...env,
+        ...extraEnv,
         SECURITY_OPTIONS: rootless ? '["name=seccomp,profile=builtin","name=rootless"]' : '["name=seccomp,profile=builtin"]',
         PUBLISHED_PORT: https,
       },
@@ -78,7 +104,7 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
     const services = JSON.parse(readFileSync(join(dir, "config.json"), "utf8")).services;
     const { backend, frontend, db, proxy, permissions } = services;
     // Docker Engine < 25 and Compose < 2.20.2 reject start_interval
-    for (const service of [backend, frontend, db]) {
+    for (const service of [backend, frontend, db, proxy]) {
       assert.equal(service.healthcheck.start_interval, undefined);
     }
     assert.equal(backend.depends_on.permissions.condition, "service_completed_successfully");
@@ -94,18 +120,21 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
     assert.equal(proxy.ports.find((p) => p.target === 443).published, https);
     assert.equal(proxy.environment.HTTPS_PORT, https);
     assert.equal(backend.environment.HTTPS_PORT, https);
-    if (target === "up") {
+    assert.equal(backend.environment.PUBLIC_HOST, proxy.environment.PUBLIC_HOST);
+    assert.equal(frontend.environment.PUBLIC_HOST, proxy.environment.PUBLIC_HOST);
+    if (target === "up" || target === "lan") {
       const url = https === "443" ? "https://localhost" : "https://localhost:" + https;
       assert.deepEqual(readFileSync(join(dir, "probe"), "utf8").trim().split("\n"), [url + "/api/health", url]);
-      assert.ok(stdout.endsWith(`\nReady at ${url}\n`));
+      const lan = lanUrl ? `LAN: ${lanUrl}\n` : "";
+      assert.ok(stdout.endsWith(`\nReady at ${url}\n${lan}`), stdout);
     }
     assert.equal(readFileSync(join(dir, ".env"), "utf8"), original + overrides);
     return services;
   }
 
-  const before = check("up", true, "8080", "8443");
+  const before = check("up", { rootless: true });
   writeFileSync(join(dir, "package-lock.json"), "{}\n");
-  const after = check("up", true, "8080", "8443");
+  const after = check("up", { rootless: true });
   for (const name of ["backend", "frontend"]) {
     assert.notDeepEqual(before[name].labels, after[name].labels, name + " must restart after a lockfile change");
   }
@@ -114,12 +143,12 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
   utimesSync(join(dir, "shared/src/index.ts"), 1, 1);
   mkdirSync(join(dir, "shared/dist"));
   writeFileSync(join(dir, "shared/dist/index.js"), "generated");
-  const unchanged = check("up", true, "8080", "8443");
+  const unchanged = check("up", { rootless: true });
   for (const name of ["backend", "frontend"]) assert.deepEqual(unchanged[name].labels, after[name].labels);
 
   let previous = unchanged.backend.labels;
   function checkBackendChange(change) {
-    const { backend, frontend } = check("up", true, "8080", "8443");
+    const { backend, frontend } = check("up", { rootless: true });
     assert.notDeepEqual(backend.labels, previous, change + " must restart backend");
     assert.deepEqual(frontend.labels, unchanged.frontend.labels, change + " must keep frontend running");
     previous = backend.labels;
@@ -139,10 +168,41 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
   checkBackendChange("Removing shared source");
   assert.deepEqual(previous, originalLabels);
 
-  check("up", false, "80", "443");
-  check("up", true, "8080", "9443", "HTTPS_PORT=9443\n");
-  check("up", false, "9080", "9443", "HTTP_PORT=9080\nHTTPS_PORT=9443\n");
-  const { backend } = check("test", true, "8080", "8443");
+  check("up");
+  check("up", { rootless: true, https: "9443", overrides: "HTTPS_PORT=9443\n" });
+  check("up", { http: "9080", https: "9443", overrides: "HTTP_PORT=9080\nHTTPS_PORT=9443\n" });
+  check("up", { overrides: "PUBLIC_HOST=demo.test\n", lanUrl: "https://demo.test" });
+  check("up", { rootless: true, overrides: "PUBLIC_HOST=fd00::42\n", lanUrl: "https://[fd00::42]:8443" });
+  check("up", {
+    rootless: true, https: "9443", overrides: "HTTPS_PORT=9443\nPUBLIC_HOST=192.0.2.10\n",
+    lanUrl: "https://192.0.2.10:9443",
+  });
+
+  check("lan", { rootless: true, lanUrl: "https://10.11.5.42:8443" });
+  check("lan", {
+    https: "9443", overrides: "PUBLIC_HOST=old.test\nHTTPS_PORT=9443\n",
+    lanUrl: "https://192.168.1.42:9443", extraEnv: { TEST_OS: "Darwin" },
+  });
+  for (const route of ["exit 1", 'echo "local 1.1.1.1 dev lo src 127.0.0.1"']) {
+    stub("ip", route);
+    const offline = spawnSync("make", ["lan"], { cwd: dir, encoding: "utf8", env });
+    assert.notEqual(offline.status, 0);
+    assert.match(offline.stderr, /PUBLIC_HOST=.*make up/);
+    assert.doesNotMatch(offline.stdout, /Ready at/);
+  }
+  // A manual host and ordinary localhost startup work even without a usable route.
+  check("up", { lanUrl: "https://manual.test", extraEnv: { PUBLIC_HOST: "manual.test" } });
+  check("up", { rootless: true });
+
+  for (const FAIL of ["up", "curl"]) {
+    const result = spawnSync("make", ["up"], {
+      cwd: dir, encoding: "utf8", env: { ...env, FAIL, PUBLISHED_PORT: "9443" },
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /^compose logs --tail=20 proxy backend$/m);
+    assert.doesNotMatch(result.stdout, /Ready at/);
+  }
+  const { backend } = check("test", { rootless: true });
   // The test process must never install into a live dependency volume or write
   // a new Prisma client into the directory watched by Nest.
   const args = readFileSync(join(dir, "test-args"), "utf8").split("\n");

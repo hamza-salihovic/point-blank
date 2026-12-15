@@ -8,6 +8,7 @@ import type { AuthUser, LoginPayload, RegisterPayload } from "@pointblank/shared
 import bcrypt from "bcryptjs";
 import { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { userIdFromToken } from "./session";
 
 // Same cost as prisma/seed.ts
 const BCRYPT_ROUNDS = 12;
@@ -70,11 +71,20 @@ export class AuthService {
     return { id: user.id, username: user.username, email: user.email };
   }
 
-  async me(userId: string): Promise<AuthUser> {
-    const user = await this.prisma.user.findUnique({
+  private findUser(userId: string): Promise<AuthUser | null> {
+    return this.prisma.user.findUnique({
       where: { id: userId },
       select: authUserSelect,
     });
+  }
+
+  async sessionUser(token: unknown): Promise<AuthUser | null> {
+    const userId = await userIdFromToken(this.jwt, token);
+    return userId ? this.findUser(userId) : null;
+  }
+
+  async me(userId: string): Promise<AuthUser> {
+    const user = await this.findUser(userId);
     // A valid token for a deleted user is still a logged-out user
     if (!user) {
       throw new UnauthorizedException();

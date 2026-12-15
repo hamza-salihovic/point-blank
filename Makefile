@@ -1,4 +1,4 @@
-.PHONY: up down test clean fclean re prepare doctor
+.PHONY: up lan down test clean fclean re prepare doctor
 .DEFAULT_GOAL := up
 # A recipe that fails halfway must not leave a truncated .env behind, which make would then keep.
 .DELETE_ON_ERROR:
@@ -26,16 +26,20 @@ doctor: .env
 	exit $$status
 
 # Compose's animated progress can leave the cursor on a service status line.
-up: export COMPOSE_ANSI ?= never
-# Ask Compose which host port it published, including any local overrides. The proxy has no
-# healthcheck, so --wait can return before Caddy listens. Docker already accepts connections on
-# the port then and drops them, a TLS error that curl's own --retry never retries (and
-# --retry-all-errors needs curl 7.71). So retry every error quietly and print only the last one.
-up: prepare
-	sh docker-dev.sh up --build -d --wait
-	@set -e; address=$$(docker compose port proxy 443); port=$${address##*:}; \
-	url=https://localhost; \
-	if [ "$$port" != 443 ]; then url="$$url:$$port"; fi; \
+up lan: export COMPOSE_ANSI ?= never
+# Probe both upstreams on the published port after Caddy's healthcheck passes.
+# Retry quietly, then show the final error with recent logs from both the proxy and backend.
+up lan: prepare
+	@set -e; \
+	if [ "$@" = lan ]; then \
+		PUBLIC_HOST=$$(sh docker-dev.sh lan-ip); export PUBLIC_HOST; \
+		printf 'Detected LAN IP: %s\n' "$$PUBLIC_HOST"; \
+	fi; \
+	trap 'docker compose logs --tail=20 proxy backend >&2' EXIT; \
+	sh docker-dev.sh up --build -d --wait; \
+	address=$$(docker compose port proxy 443); port=$${address##*:}; \
+	suffix=""; if [ "$$port" != 443 ]; then suffix=":$$port"; fi; \
+	url="https://localhost$$suffix"; \
 	for endpoint in /api/health ""; do \
 		tries=1; \
 		until curl -skf -o /dev/null --max-time 5 "$$url$$endpoint"; do \
@@ -44,7 +48,11 @@ up: prepare
 			sleep 2; \
 		done; \
 	done; \
-	printf '\nReady at %s\n' "$$url"
+	host=$${PUBLIC_HOST:-$$(docker compose exec -T proxy printenv PUBLIC_HOST)}; \
+	trap - EXIT; \
+	printf '\nReady at %s\n' "$$url"; \
+	case "$$host" in *:*) host="[$$host]" ;; esac; \
+	if [ "$$host" != localhost ]; then printf 'LAN: https://%s%s\n' "$$host" "$$suffix"; fi
 
 # Stop the stack. The database and installed packages are kept.
 down:

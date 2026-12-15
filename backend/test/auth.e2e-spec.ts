@@ -156,6 +156,37 @@ describe("POST /api/auth/login", () => {
   });
 });
 
+describe("GET /api/auth/session", () => {
+  it("treats a first visit as signed out without a failed request", async () => {
+    await http().get("/api/auth/session").expect(204);
+  });
+
+  it("restores the signed-in user without caching the response", async () => {
+    const registered = await register().expect(201);
+    await http()
+      .get("/api/auth/session")
+      .set("Cookie", cookieHeader(registered))
+      .expect("Cache-Control", "no-store")
+      .expect(200, registered.body);
+  });
+
+  it("treats an invalid session as signed out", async () => {
+    await http()
+      .get("/api/auth/session")
+      .set("Cookie", `${AUTH_COOKIE}=invalid`)
+      .expect(204);
+  });
+
+  it("treats a deleted account as signed out", async () => {
+    const registered = await register().expect(201);
+    await prisma.user.delete({ where: { id: (registered.body as AuthUser).id } });
+    await http()
+      .get("/api/auth/session")
+      .set("Cookie", cookieHeader(registered))
+      .expect(204);
+  });
+});
+
 describe("GET /api/auth/me (JwtAuthGuard)", () => {
   it("returns the logged-in user", async () => {
     const registered = await register().expect(201);
