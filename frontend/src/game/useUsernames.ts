@@ -1,10 +1,11 @@
+import { getBotDisplayName, isBotPlayer } from "@pointblank/shared";
 import { useEffect, useState } from "react";
 import { fetchUser } from "../hooks/fetchUser";
 
 export function useUsernames(ids: readonly string[] | undefined): Record<string, string>
 {
-    const [usernames, setUsernames] = useState<Record<string, string>>({});
-    const key = ids?.join(",") ?? "";
+    const [humanNames, setHumanNames] = useState<Record<string, string>>({});
+    const key = ids?.filter((id) => !isBotPlayer(id)).join(",") ?? "";
 
     useEffect(() =>
     {
@@ -22,12 +23,20 @@ export function useUsernames(ids: readonly string[] | undefined): Record<string,
                     if (result.status === "fulfilled")
                         names[result.value.id] = result.value.username;
                 }
-                setUsernames(names);
+                setHumanNames(names);
             });
         return () =>
         {
             cancelled = true;
         };
     }, [key]);
-    return (usernames);
+
+    const names: Record<string, string> = {};
+    for (const id of ids ?? [])
+    {
+        const name = isBotPlayer(id) ? getBotDisplayName(id) : humanNames[id];
+        if (name !== undefined)
+            names[id] = name;
+    }
+    return (names);
 }

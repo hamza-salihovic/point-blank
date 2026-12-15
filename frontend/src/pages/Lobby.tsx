@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { roomIdSchema } from "@pointblank/shared";
+import {
+	BOT_DIFFICULTIES,
+	DEFAULT_BOT_DIFFICULTY,
+	botDifficultySchema,
+	getBotDisplayName,
+	roomIdSchema,
+	type BotDifficulty,
+	type LobbyPlayBotInput,
+} from "@pointblank/shared";
 import { useAuth } from "../auth/AuthContext";
 import { Alert } from "../components/ui/Alert";
 import { Button, ButtonLink } from "../components/ui/Button";
@@ -16,6 +24,7 @@ export function Lobby()
 	usePageTitle("Lobby");
 	const { state, dispatch } = useGame();
 	const [roomName, setRoomName] = useState("");
+	const [difficulty, setDifficulty] = useState<BotDifficulty>(DEFAULT_BOT_DIFFICULTY);
 	const socketStatus = useSocketStatus();
 	const [formError, setFormError] = useState<string | null>(null);
 	const { user } = useAuth();
@@ -34,6 +43,14 @@ export function Lobby()
 		dispatch({ type: "lobby_request" });
 		socket.emit(event, { roomId: result.data });
 	}
+
+	function playBot(): void
+	{
+		setFormError(null);
+		dispatch({ type: "lobby_request" });
+		socket.emit("lobby:play_bot", { difficulty } satisfies LobbyPlayBotInput);
+	}
+
 	const shownError = formError ?? state.error;
 
 	if (state.roomId !== null)
@@ -81,7 +98,7 @@ export function Lobby()
 			<Card className="mx-auto w-full max-w-sm">
 				<h1 className="text-xl font-semibold tracking-tight">Play</h1>
 				<p className="mt-2 text-sm text-muted">
-					Create a room and share its name, or join a room someone shared with you.
+					Share a room name to play with a friend, or play against the CPU.
 				</p>
 				<div className="mt-6 flex flex-col gap-3">
 					<FormField
@@ -93,6 +110,23 @@ export function Lobby()
 					/>
 					<Button full disabled={disabled} onClick={() => send("lobby:create_room")}>Create</Button>
 					<Button variant="secondary" full disabled={disabled} onClick={() => send("lobby:join_room")}>Join</Button>
+					<div className="mt-2 border-t border-line pt-5">
+						<label htmlFor="cpu-difficulty" className="mb-1.5 block text-sm text-muted">
+							CPU difficulty
+						</label>
+						<select
+							id="cpu-difficulty"
+							className="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-line-strong disabled:opacity-40"
+							value={difficulty}
+							disabled={disabled}
+							onChange={(event) => setDifficulty(botDifficultySchema.parse(event.currentTarget.value))}
+						>
+							{BOT_DIFFICULTIES.map((preset) => (
+								<option key={preset} value={preset}>{getBotDisplayName(preset)}</option>
+							))}
+						</select>
+					</div>
+					<Button variant="secondary" full disabled={disabled} onClick={playBot}>Play vs CPU</Button>
 					{shownError !== null && <Alert variant="error">{shownError}</Alert>}
 				</div>
 			</Card>
