@@ -35,7 +35,7 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Password is required"),
 });
 
-// What the client gets back from register, login and /api/auth/me (never the password hash)
+// What the client gets back from register, login, /api/auth/session and /api/auth/me (never the password hash)
 export const authUserSchema = z.object({
   id: z.uuid(),
   username: z.string(),

@@ -53,7 +53,7 @@ Open the URL printed by `make up`. Caddy serves a local certificate, so Chrome w
 | Regular | Your UID and GID | 80 | [https://localhost](https://localhost) |
 | Rootless (42 campus) | `0:0` maps to your host account | 8080 | [https://localhost:8443](https://localhost:8443) |
 
-To change a port, set `HTTP_PORT` or `HTTPS_PORT` in `.env` and run `make up` again. For example, `HTTPS_PORT=9443` moves the site to `https://localhost:9443`. On `localhost`, the HTTP redirect, live reload and backend origin follow the HTTPS port automatically. A `WEB_ORIGIN` with another host keeps the port written in it.
+To change a port, set `HTTP_PORT` or `HTTPS_PORT` in `.env` and run `make up` again. For example, `HTTPS_PORT=9443` moves the site to `https://localhost:9443`. The HTTP redirect, live reload and backend origins follow the published HTTPS port for both local and LAN access.
 
 On a fresh checkout, Make copies the development settings from `.env.example` and generates a random `JWT_SECRET`. It leaves an existing `.env` alone. If yours predates the auth API, add `JWT_SECRET` with a value from `openssl rand -hex 32`. Keep `.env` private. Postgres is accessible only on the Docker network.
 
@@ -73,6 +73,19 @@ The local Make commands skip BuildKit's default provenance metadata so repeated 
 * If a port is busy, set a different one in `.env` and rerun `make up`. On a school PC choose ports above 1023.
 
 More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Local-Development-Setup).
+
+### Play on two computers
+
+Only the host needs Docker. The second computer needs Chrome and access to the host's HTTPS port (443 on regular Docker, 8443 on rootless Docker, or your `HTTPS_PORT` override).
+
+1. **Before sharing the stack**, run `make prepare` on the host if you need to create `.env`. Choose a private `SEED_USER_PASSWORD` for the demo. If `JWT_SECRET` is missing or still `change-me`, generate one with `openssl rand -hex 32`. Share only the demo password with the other player.
+2. Run `make lan` on the host. It detects the IPv4 address on the default route and sets `PUBLIC_HOST` for this run. It leaves an existing `.env` unchanged, including older files that only specify `WEB_ORIGIN`.
+3. Open the **Ready at** URL on the host and the **LAN** URL on the second computer. For example, rootless Docker prints `https://localhost:8443` and `https://192.168.1.42:8443`. Accept Caddy's local certificate on each computer.
+4. Log in with different accounts, for example `hasaliho@pointblank.local` and `vpoka@pointblank.local`, using the demo password. In the Lobby, enter the same room name on both computers. Click **Create** on one computer, then **Join** on the other.
+
+Detection uses `ip` on Linux and `route` and `ipconfig` on macOS. Check the detected address before sharing it. The default route can use a VPN or a public IP. To choose the address yourself, run `PUBLIC_HOST=192.168.1.42 make up` with your own bare IP or hostname. For IPv6, `PUBLIC_HOST=fd00::42 make up` prints a URL with brackets.
+
+Run `make up` to return to the host configured in `.env` (localhost by default), or `make down` to stop the stack.
 
 ### Tests
 
@@ -100,7 +113,7 @@ ft_transcendence/
 ├── frontend/          # React (Vite) + TypeScript + Tailwind CSS
 ├── backend/           # NestJS + Prisma 7 (auth, users, game, chat, friends)
 ├── shared/            # Zod contracts for game state and socket events
-├── proxy/Caddyfile    # HTTPS reverse proxy
+├── proxy/             # Caddy configuration and startup script
 ├── .forgejo/          # Issue templates and CI workflows
 ├── .github/           # GitHub issue redirect to Forgejo
 ├── docker-compose.yml # Frontend, backend, database, and HTTPS proxy
@@ -142,12 +155,12 @@ ft_transcendence/
 | --- | --- | --- | --- |
 | **Frontend** | React (Vite) + TypeScript | In the repo | Unified language with the backend; pairs with React Three Fiber later. |
 | **Styling** | Tailwind CSS | In the repo | Utility styling for the UI. |
-| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, and `friends` exist. Health, the dev user list, auth (`/api/auth/register`, `login`, `logout`, `me`) and direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`) are implemented. |
+| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, and `friends` exist. Health, the dev user list, auth (`/api/auth/register`, `login`, `logout`, `session`, `me`) and direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`) are implemented. |
 | **Database & ORM** | PostgreSQL + Prisma 7 | In the repo | Schema, initial migration, and seed run on startup. |
 | **Validation** | Zod | In the repo | Shared game-state and socket-event contracts in `shared/`. |
-| **Auth** | bcrypt + JWT (`@nestjs/jwt`) | In the repo | Passwords hashed with bcrypt; the session is a JWT in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, checked by `JwtAuthGuard`. |
+| **Auth** | bcrypt + JWT (`@nestjs/jwt`) | In the repo | Passwords are hashed with bcrypt. An `HttpOnly`, `Secure`, `SameSite=Lax` cookie holds the JWT. On page load, `GET /api/auth/session` returns the user or 204 for a guest. The protected `/api/auth/me` route still requires a valid session. |
 | **Testing** | Vitest + Supertest | In the repo | Unit tests, Socket.IO gateway tests with real clients, and e2e tests against a real Postgres test database. |
-| **HTTPS** | Caddy | In the repo | Terminates TLS on `https://localhost` and proxies `/api` and `/socket.io` to Nest. |
+| **HTTPS** | Caddy | In the repo | Terminates TLS for `localhost` and `PUBLIC_HOST` on container port 443 and proxies `/api` and `/socket.io` to Nest. |
 | **3D Graphics** | Three.js (`@react-three/fiber`) | Not started | Low-poly tabletop and PS1 shaders. |
 | **Real-Time** | Socket.io | In progress | `GameGateway` with lobby rooms; a full room starts a match on the real `GameEngine` (#18) using ordered `game:updates` batches and `game:snapshot` on reconnect, and leaving mid-match forfeits via a `match_end` update (#19). `game:shoot` plays a best of 3 with immediate round progression and alternating round openers (#56). The server enforces a turn clock and a cumulative away budget per player, with automatic timeout shots and forfeits (#78). Only logged-in users connect: the handshake checks the session cookie (#41). Event names and payloads are defined in `shared/`. |
 

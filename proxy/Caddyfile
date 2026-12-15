@@ -2,6 +2,8 @@
 {
 	# Docker can't add Caddy's root to the host's trust store, and trying logs a warning
 	skip_install_trust
+	# Browsers omit SNI for IP addresses. Select the LAN certificate in that case.
+	default_sni {$PUBLIC_HOST:localhost}
 	# Port 80 serves only the redirect below. Calling 81 the HTTP port stops Caddy from warning that
 	# this plain-HTTP site gets no automatic HTTPS. Revisit before adding a public certificate.
 	http_port 81
@@ -14,11 +16,15 @@
 }
 
 # Caddy listens on 443 inside Docker, but browsers need the published port.
-http://localhost:80 {
-	redir https://localhost:{$HTTPS_PORT:443}{uri} 307
+http://:80 {
+	@local host localhost
+	redir @local https://localhost:{$HTTPS_PORT:443}{uri} 307
+	@lan host {$PUBLIC_HOST:localhost}
+	redir @lan https://{$PUBLIC_URL_HOST:localhost}:{$HTTPS_PORT:443}{uri} 307
+	respond 404
 }
 
-localhost {
+localhost, {$PUBLIC_HOST:localhost} {
 	tls internal
 
 	@backend path /api /api/* /socket.io /socket.io/*

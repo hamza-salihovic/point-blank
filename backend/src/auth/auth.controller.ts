@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Post,
   Req,
@@ -15,7 +16,7 @@ import {
   type LoginPayload,
   type RegisterPayload,
 } from "@pointblank/shared";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { ZodBodyPipe } from "../common/pipes/zod-body.pipe";
 import { AUTH_COOKIE, AUTH_TTL_SECONDS, authCookieOptions } from "./auth-cookie";
 import { AuthService } from "./auth.service";
@@ -51,6 +52,21 @@ export class AuthController {
   @HttpCode(204)
   logout(@Res({ passthrough: true }) res: Response): void {
     res.clearCookie(AUTH_COOKIE, authCookieOptions);
+  }
+
+  // First page load is a session check. A visitor who hasn't logged in is expected.
+  @Get("session")
+  @Header("Cache-Control", "no-store")
+  async session(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthUser | void> {
+    const user = await this.auth.sessionUser(req.cookies?.[AUTH_COOKIE]);
+    if (!user) {
+      res.status(204);
+      return;
+    }
+    return user;
   }
 
   @Get("me")

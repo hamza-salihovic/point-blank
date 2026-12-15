@@ -1,6 +1,27 @@
 #!/bin/sh
 set -eu
 
+# Ask the host's routing table which IPv4 address it would use. The Linux
+# route lookup sends no packets and avoids guessing from a list of adapters.
+if [ "${1:-}" = lan-ip ]; then
+	if [ "$(uname -s)" = Darwin ]; then
+		interface=$(route -n get default 2>/dev/null | awk '$1 == "interface:" { print $2; exit }')
+		address=$(ipconfig getifaddr "$interface" 2>/dev/null || true)
+	else
+		address=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{
+			for (i = 1; i < NF; i++) if ($i == "src") { print $(i+1); exit }
+		}')
+	fi
+	case "$address" in
+		""|0.*|127.*|*[!0-9.]*)
+			echo "Could not detect a LAN IPv4 address. Use your own IP, e.g. PUBLIC_HOST=192.168.1.42 make up." >&2
+			exit 1
+			;;
+	esac
+	printf '%s\n' "$address"
+	exit 0
+fi
+
 # The active daemon can change between runs. In rootless mode the host user owns
 # the bind mount as 0:0 inside the container, even with a high campus UID.
 security=$(docker info --format '{{json .SecurityOptions}}')

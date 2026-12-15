@@ -24,10 +24,13 @@ export default defineConfig({
   },
   server: {
     host: "0.0.0.0",
+    allowedHosts: [process.env.PUBLIC_HOST?.toLowerCase() || "localhost"],
     port: 5173,
     strictPort: true,
     fs: {
-      allow: [frontendRoot, resolve(frontendRoot, "..")],
+      // Only the shared alias needs source outside the frontend. The workspace
+      // root contains private files, and its node_modules links to the backend.
+      allow: [frontendRoot, resolve(frontendRoot, "../shared/src")],
     },
     // Leave the WebSocket URL to the browser so live reload follows Caddy's public URL.
     hmr: true,

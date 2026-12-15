@@ -1,8 +1,9 @@
 services:
   proxy:
     image: caddy:2-alpine
-    restart: unless-stopped
+    command: sh /etc/caddy/docker-entrypoint.sh
     environment:
+      PUBLIC_HOST: &public_host "${PUBLIC_HOST:-localhost}"
       HTTPS_PORT: &https_port "${HTTPS_PORT:-${DEFAULT_HTTPS_PORT:-443}}"
     ports:
       - target: 443
@@ -10,8 +11,16 @@ services:
       - "${HTTP_PORT:-${DEFAULT_HTTP_PORT:-80}}:80"
     volumes:
       - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./proxy/docker-entrypoint.sh:/etc/caddy/docker-entrypoint.sh:ro
       - caddy_data:/data
       - caddy_config:/config
+    # Check the listener without logging an admin request every five seconds.
+    # Make verifies HTTPS and both upstreams once Compose reports the stack ready.
+    healthcheck:
+      test: ["CMD", "nc", "-z", "-w", "1", "127.0.0.1", "443"]
+      interval: 5s
+      timeout: 2s
+      retries: 3
     # Started alongside them: Caddy looks up each upstream per request, so it only returns 502
     # until they answer. make up waits for the healthchecks and the site before it says Ready.
     depends_on:
@@ -34,6 +43,7 @@ services:
       - .:/app
       - node_modules:/app/node_modules
     environment:
+      PUBLIC_HOST: *public_host
       CHOKIDAR_USEPOLLING: "true"
       # tini signals the whole process group: each sh -c that npm and nest start drops the
       # SIGTERM, so without this Vite and Nest are only ever killed
@@ -109,6 +119,7 @@ services:
     env_file:
       - .env
     environment:
+      PUBLIC_HOST: *public_host
       HTTPS_PORT: *https_port
       CHOKIDAR_USEPOLLING: "true"
       TSC_WATCHFILE: UsePolling

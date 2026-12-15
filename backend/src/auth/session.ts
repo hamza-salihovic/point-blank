@@ -1,7 +1,7 @@
 import type { JwtService } from "@nestjs/jwt";
 
 // The user id in a valid session token; null when the token is missing, forged or expired.
-// JwtAuthGuard (HTTP) and SocketAuth's handshake check (sockets) both decide with this.
+// Shared by JwtAuthGuard, AuthService.sessionUser and the SocketAuth handshake.
 export async function userIdFromToken(
   jwt: JwtService,
   token: unknown,

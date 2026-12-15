@@ -1,3 +1,4 @@
+import { isIPv6 } from "node:net";
 import type { INestApplication } from "@nestjs/common";
 import cookieParser from "cookie-parser";
 
@@ -5,13 +6,14 @@ import cookieParser from "cookie-parser";
 export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix("api");
   app.use(cookieParser());
-  // Only Caddy's local site follows the published port. Keep custom origins intact.
-  const webOrigin = new URL(process.env.WEB_ORIGIN || "https://localhost");
-  if (process.env.HTTPS_PORT && webOrigin.protocol === "https:" && webOrigin.hostname === "localhost") {
-    webOrigin.port = process.env.HTTPS_PORT;
-  }
+  const host = process.env.PUBLIC_HOST?.toLowerCase() || "localhost";
+  const port = process.env.HTTPS_PORT || "443";
+  const suffix = port === "443" ? "" : `:${port}`;
+  // Node recognizes scoped IPv6 (fe80::1%eno1), but URLs don't support the zone.
+  // Keep localhost working while Caddy reports the invalid host to Compose.
+  const publicHost = isIPv6(host) ? URL.parse(`https://[${host}]`)?.hostname ?? "localhost" : host;
   app.enableCors({
-    origin: webOrigin.origin,
+    origin: [`https://localhost${suffix}`, `https://${publicHost}${suffix}`],
     credentials: true,
   });
 }
