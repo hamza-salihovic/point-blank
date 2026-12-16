@@ -10,6 +10,8 @@ import tableUrl from "../../assets/models/Table.glb?url"
  */
 export type Room = {
 	group: THREE.Group;
+	/** The table model, so the intro can fade it in on its own. */
+	table: THREE.Group;
 	params: {
 		lampIntensity: number;
 		lampColor: string;
@@ -91,12 +93,12 @@ export function createRoom(ctx: SceneContext): Room {
 	group.add(bulb);
 
 	// Lights: one lamp over the table, a dim ambient fill, and two coloured wall fills.
-	const lamp = ctx.touch(new THREE.PointLight("#ffd9a8", 10, 12, 2.5));
+	const lamp = ctx.touch(new THREE.PointLight("#ffd9a8", 40, 12, 2.5));
 	lamp.name = "light lamp";
 	lamp.position.set(0, 2.9, 0);
 	group.add(lamp);
 
-	const ambient = ctx.touch(new THREE.AmbientLight("#8a93b5", 0.01));
+	const ambient = ctx.touch(new THREE.AmbientLight("#8a93b5", 2));
 	ambient.name = "light ambient";
 	group.add(ambient);
 
@@ -125,6 +127,7 @@ export function createRoom(ctx: SceneContext): Room {
 
 	return {
 		group,
+		table,
 		params,
 		apply(): void {
 			lamp.color.set(params.lampColor);

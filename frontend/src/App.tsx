@@ -46,7 +46,7 @@ export function App()
 			<Route path="/terms" element={<Terms />} />
 			<Route path="*" element={<NotFound />} />
 		</Route>
-		<Route path="/gameLander" element={<Suspense fallback={null}><GameLander /></Suspense>} />
+		<Route path="/gameLander" element={ <Suspense fallback={null}> <GameLander /> </Suspense>}/>
 		<Route element={<AppShell />}>
 			<Route element={<ProtectedRoute />}>
 				<Route path="/lobby" element={<Lobby />} />

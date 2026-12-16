@@ -1,43 +1,165 @@
+import type { Shell, ShellCounts } from "@pointblank/shared";
 import { seatPlayer } from "./world/seat";
 import { createDealer } from "./world/dealer";
 import { initFunction } from "./engine/init";
 import { createRoom } from "./world/room";
-import { createShotgun } from "./world/shotgun";
+import { createShotgun, type Side } from "./world/shotgun";
+import { createShots } from "./world/shots";
+import { createLoadout } from "./world/loadout";
+import { POSITIONS } from "./world/positions";
+import { createOverlay } from "./ui/overlay";
 import { stateInit } from "./engine/stateInit";
 import { psxSettings } from "./engine/psx";
+import { createTimeline } from "./engine/timeline";
 import { createGui } from "./ui/gui";
+import { whenLoaded } from "./engine/3dSpawn";
+
+/** Who a shot belongs to. React maps player ids to a side; the scene never sees ids. */
+export type { Side } from "./world/shotgun";
 
 type SceneOptions = { onFps: (fps: number) => void; maxFps?: number; renderScale?: number };
 
+/** Durations, in seconds, that the lil-gui exposes so the animations can be tuned. */
+export type SceneTimings = {
+	fade: number;
+	handoff: number;
+	loadout: number;
+	aim: number;
+	settle: number;
+	hit: number;
+	roundEnd: number;
+};
+
+export type SceneState = { holder: Side; opponentAway: boolean };
+
 /**
- * Composition root. Build order: engine -> player seat -> room -> shotgun -> dealer -> GUI.
- * Everything the scene creates is disposed by `ctx.dispose` on unmount.
+ * The scene side of a match. Every animation returns a promise so the game layer can await it and
+ * update the HUD afterwards; calls are queued and play one after another.
  */
-export function createScene(canvas: HTMLCanvasElement, { onFps, maxFps, renderScale }: SceneOptions): () => void {
-	psxSettings.renderScale = renderScale ?? 1;
+export type GameScene = {
+	params: SceneTimings;
+	dispose(): void;
+	intro(): Promise<void>;
+	showLoadout(counts: ShellCounts): Promise<void>;
+	passGun(to: Side): Promise<void>;
+	aim(shooter: Side, target: Side): Promise<void>;
+	/** Snaps to the aimed pose immediately, cancelling anything queued. For tuning. */
+	aimNow(shooter: Side, target: Side): void;
+	fire(shell: Shell): Promise<void>;
+	hit(target: Side): Promise<void>;
+	shot(shooter: Side, target: Side, shell: Shell): Promise<void>;
+	roundEnd(winner: Side, matchOver: boolean): Promise<void>;
+	setOpponentAway(away: boolean): void;
+	/** Jumps to a state with no animation and resolves anything still queued. */
+	sync(state: SceneState): void;
+};
+
+/**
+ * Composition root. Build order: engine -> player seat -> room -> shotgun -> dealer -> screen layer.
+ * Each animation lives in the module that owns what it moves; this file only wires match events to
+ * them and advances the clock.
+ */
+export function createScene(canvas: HTMLCanvasElement, { onFps, maxFps, renderScale }: SceneOptions): GameScene {
+	if (renderScale !== undefined) psxSettings.renderScale = renderScale;
 	const ctx = stateInit(canvas);
 
-	seatPlayer(ctx);
+	const params: SceneTimings = {
+		fade: 0.25,
+		handoff: 0.7,
+		loadout: 2,
+		aim: 0.45,
+		settle: 0.18,
+		hit: 0.3,
+		roundEnd: 1.1,
+	};
+
+	seatPlayer(ctx, POSITIONS.seat, POSITIONS);
 	const room = createRoom(ctx);
-	const shotgun = createShotgun(ctx);
-	const dealer = createDealer(ctx);
-	const gui = createGui(ctx, room, dealer, shotgun);
+	const shotgun = createShotgun(ctx, POSITIONS);
+	const dealer = createDealer(ctx, POSITIONS);
+	const timeline = createTimeline();
+	const overlay = createOverlay(ctx, timeline);
+	const loadout = createLoadout(ctx, POSITIONS);
+	const shots = createShots(ctx, shotgun, dealer, overlay, params);
+
+	// Cancels queued work and puts the screen back to a neutral state, so a snap cannot land under a
+	// half-finished animation or a hidden gun.
+	const resetVisuals = (): void => {
+		timeline.clear();
+		loadout.clear();
+		overlay.reset();
+		shots.reset();
+		// A cancelled intro may have left these part-way through a fade.
+		for (const object of [dealer.group, room.table, shotgun.group]) {
+			timeline.opacity(object, 1);
+		}
+	};
+
+	const scene: GameScene = {
+		params,
+		dispose(): void {
+			timeline.dispose();
+			loadout.clear();
+			ctx.renderer.setAnimationLoop(null);
+			gui.destroy();
+			// LIFO: materials, geometries, listeners and the resize observer.
+			for (let i = ctx.dispose.length - 1; i >= 0; i--) {
+				ctx.dispose[i].dispose();
+			}
+		},
+		intro: () => timeline.run(async (animation) => {
+			overlay.reset();
+			loadout.clear();
+			shots.reset();
+			shots.place("table");
+			const objects = [dealer.group, room.table, shotgun.group];
+			await Promise.all(objects.map(async (object) => {
+				await whenLoaded(object);
+				animation.opacity(object, 0);
+			}));
+			if (!animation.active()) return;
+			ctx.invalidate();
+			for (const object of [dealer.group, room.table, shotgun.group]) {
+				await animation.fade(object, "in", params.fade);
+				if (!animation.active()) return;
+			}
+		}),
+		showLoadout: (counts) => timeline.run((animation) => loadout.show(counts, params.loadout, animation)),
+		passGun: (to) => timeline.run((animation) => shots.passGun(to, animation)),
+		aim: (shooter, target) => timeline.run((animation) => shots.aim(shooter, target, animation)),
+		aimNow: (shooter, target) => {
+			resetVisuals();
+			shots.aimNow(shooter, target);
+			ctx.invalidate();
+		},
+		fire: (shell) => timeline.run((animation) => shots.fire(shell, animation)),
+		hit: (target) => timeline.run((animation) => shots.hit(target, animation)),
+		shot: (shooter, target, shell) => timeline.run((animation) => shots.shot(shooter, target, shell, animation)),
+		roundEnd: (winner, matchOver) => timeline.run((animation) =>
+			overlay.result(winner === "self", matchOver, params.roundEnd, params.fade, animation)),
+		setOpponentAway: (away) => {
+			dealer.setAway(away);
+			ctx.invalidate();
+		},
+		sync(state: SceneState): void {
+			resetVisuals();
+			shots.place(state.holder);
+			dealer.setAway(state.opponentAway, true);
+			ctx.invalidate();
+		},
+	};
+
+	const gui = createGui(ctx, room, dealer, shotgun, scene);
 
 	const updateScene = (dt: number): boolean => {
+		const animated = timeline.update(dt);
 		const dealerChanged = dealer.update(dt);
 		const shotgunChanged = shotgun.update(dt);
 		const roomChanged = room.update(dt);
-		return dealerChanged || shotgunChanged || roomChanged;
+		return animated || dealerChanged || shotgunChanged || roomChanged;
 	};
 
 	initFunction(ctx, onFps, updateScene, maxFps);
 
-	return () => {
-		ctx.renderer.setAnimationLoop(null);
-		gui.destroy();
-		// LIFO: materials, geometries, listeners and the resize observer.
-		for (let i = ctx.dispose.length - 1; i >= 0; i--) {
-			ctx.dispose[i].dispose();
-		}
-	};
+	return scene;
 }
