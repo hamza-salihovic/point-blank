@@ -1,5 +1,7 @@
 import { CHAT_CONVERSATION_CAP, CHAT_RETENTION_DAYS } from "@pointblank/shared";
 import { ButtonLink } from "../components/ui/Button";
+import { Icon } from "../components/ui/Icon";
+import { PageHeader } from "../components/ui/PageHeader";
 import { ThemeToggle } from "../components/ui/ThemeToggle";
 import { TEAM_CONTACT } from "../legal";
 import { usePageTitle } from "../hooks/usePageTitle";
@@ -14,12 +16,9 @@ export function Privacy()
 	usePageTitle("Privacy");
 
 	return (
-		<main className="relative mx-auto w-full max-w-2xl px-5 py-12">
-			<div className="absolute right-5 top-5">
-				<ThemeToggle />
-			</div>
+		<main className="mx-auto w-full max-w-2xl px-5 py-12">
 			<article className="space-y-4 text-sm leading-6 text-muted">
-				<h1 className="font-display text-display text-ink">Privacy Policy</h1>
+				<PageHeader title="Privacy Policy" action={<ThemeToggle />} />
 				<p>Point Blank is a student project made at 42 Vienna. It is not a commercial service and is not published on the internet. This page explains which data the site stores, why, and for how long.</p>
 				<h2 className={h2Class}>What we store and why</h2>
 				<h3 className={h3Class}>Your account</h3>
@@ -59,7 +58,7 @@ export function Privacy()
 				</p>
 				<h2 className={h2Class}>Deleting your account</h2>
 				<p>This site has no button to delete your account yet. To have your account and its data deleted, contact {TEAM_CONTACT}.</p>
-				<ButtonLink to="/" variant="secondary">Back to Point Blank</ButtonLink>
+				<ButtonLink to="/" variant="secondary"><Icon name="arrow-left" />Back to Point Blank</ButtonLink>
 			</article>
 		</main>
 	);
