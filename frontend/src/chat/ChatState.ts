@@ -1,0 +1,181 @@
+import { CHAT_HISTORY_PAGE_SIZE, parseGameInvite, type ChatMessagePayload, type PublicUser } from "@pointblank/shared";
+
+export type ChatInvite =
+{
+    roomId: string;
+    partner: PublicUser;
+    status: "creating" | "sending" | "failed";
+    error: string | null;
+};
+
+export type ChatState =
+{
+    // The thread on screen: messages arriving for it are shown, all others mark their sender unread
+    openPartnerId: string | null;
+    // A fresh id per opening: a history response for an earlier opening, even of the same partner, is dropped
+    openThreadId: string | null;
+    // The open thread's messages, oldest first
+    messages: ChatMessagePayload[];
+    hasOlder: boolean;
+    error: string | null;
+    unread: string[];
+    // A Challenge from asking for the room until the server delivers or refuses the invite message
+    invite: ChatInvite | null;
+};
+
+export const initialChatState: ChatState =
+{
+    openPartnerId: null,
+    openThreadId: null,
+    messages: [],
+    hasOlder: false,
+    error: null,
+    unread: [],
+    invite: null,
+};
+
+export type ChatAction =
+    | { type: "thread_opened"; partnerId: string; threadId: string }
+    | { type: "thread_closed" }
+    // page comes newest first, as GET /api/chat/:userId sends it
+    | { type: "history_loaded"; threadId: string; page: ChatMessagePayload[] }
+    | { type: "history_failed"; threadId: string; message: string }
+    | { type: "message_received"; message: ChatMessagePayload; myId: string }
+    | { type: "error"; message: string }
+    | { type: "reset" }
+    | { type: "invite_requested"; roomId: string; partner: PublicUser }
+    | { type: "invite_sending"; roomId: string }
+    | { type: "invite_cleared" }
+    // The newest page again after a reconnect, newest first: the server doesn't resend what was missed
+    | { type: "history_merged"; threadId: string; page: ChatMessagePayload[] }
+    // A blocked user's messages are no longer wanted, read or not
+    | { type: "unread_cleared"; partnerId: string };
+
+// Oldest first, in the server's order: messages can share a timestamp, so the id breaks the tie
+function inOrder(messages: ChatMessagePayload[]): ChatMessagePayload[]
+{
+    return [...messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+export function chatReducer(state: ChatState, action: ChatAction): ChatState
+{
+    switch (action.type)
+    {
+        case "thread_opened":
+            return {
+                ...state,
+                openPartnerId: action.partnerId,
+                openThreadId: action.threadId,
+                messages: [],
+                hasOlder: false,
+                error: null,
+                unread: state.unread.filter((id) => id !== action.partnerId),
+            };
+        case "thread_closed":
+            return {
+                ...state,
+                openPartnerId: null,
+                openThreadId: null,
+                messages: [],
+                hasOlder: false,
+                error: null,
+            };
+        case "history_merged":
+        {
+            if (action.threadId !== state.openThreadId)
+                return (state);
+            const known = new Set(state.messages.map((m) => m.id));
+            const missed = action.page.filter((m) => !known.has(m.id));
+            // A full page means there can be more before it, even if the first load failed
+            const hasOlder = state.hasOlder || action.page.length === CHAT_HISTORY_PAGE_SIZE;
+            if (missed.length === 0 && state.error === null && hasOlder === state.hasOlder)
+                return (state);
+            // Missed messages can be older than ones that arrived live after the reconnect
+            return {
+                ...state,
+                messages: inOrder([...state.messages, ...missed]),
+                hasOlder,
+                error: null,
+            };
+        }
+        case "history_loaded":
+        {
+            if (action.threadId !== state.openThreadId)
+                return (state);
+            // A message can arrive live while its page is loading: keep each id once
+            const known = new Set(state.messages.map((m) => m.id));
+            const page = action.page.filter((m) => !known.has(m.id));
+            return {
+                ...state,
+                messages: inOrder([...page, ...state.messages]),
+                hasOlder: action.page.length === CHAT_HISTORY_PAGE_SIZE,
+                // This load worked, so an earlier failed one no longer applies
+                error: null,
+            };
+        }
+        case "message_received":
+        {
+            const { message, myId } = action;
+            // The server stored and delivered my invite: nothing left to track, even if a refusal meant for another message got there first
+            if (state.invite !== null && state.invite.status !== "creating" && message.senderUserId === myId && message.recipientUserId === state.invite.partner.id && parseGameInvite(message.content) === state.invite.roomId)
+                return (chatReducer({ ...state, invite: null }, action));
+            const partnerId = message.senderUserId === myId ? message.recipientUserId : message.senderUserId;
+            if (partnerId === state.openPartnerId)
+            {
+                if (state.messages.some((m) => m.id === message.id))
+                    return (state);
+                return {
+                    ...state,
+                    messages: inOrder([...state.messages, message]),
+                    // My own message got through, so an earlier refusal no longer applies
+                    error: message.senderUserId === myId ? null : state.error,
+                };
+            }
+            if (message.senderUserId === myId || state.unread.includes(partnerId))
+                return (state);
+            return {
+                ...state,
+                unread: [...state.unread, partnerId],
+            };
+        }
+        case "history_failed":
+            if (action.threadId !== state.openThreadId)
+                return (state);
+            return {
+                ...state,
+                error: action.message,
+            };
+        case "error":
+            // chat:error doesn't say which message it refuses: while my invite is on its way, it's the invite's
+            if (state.invite?.status === "sending")
+                return { ...state, invite: { ...state.invite, status: "failed", error: action.message }};
+            return {
+                ...state,
+                error: action.message,
+            };
+        case "invite_requested":
+            return {
+                ...state,
+                invite: { roomId: action.roomId, partner: action.partner, status: "creating", error: null },
+            };
+        case "invite_sending":
+            if (state.invite?.roomId !== action.roomId)
+                return (state);
+            return {
+                ...state,
+                invite: { ...state.invite, status: "sending", error: null },
+            };
+        case "invite_cleared":
+            return {
+                ...state,
+                invite: null,
+            };
+        case "unread_cleared":
+            return {
+                ...state,
+                unread: state.unread.filter((id) => id !== action.partnerId),
+            };
+        case "reset":
+            return (initialChatState);
+    }
+}

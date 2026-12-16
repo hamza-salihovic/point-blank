@@ -284,6 +284,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState
                 };
             return (state);
         case "lobby_request":
+            // A finished match's result would stay on screen and hide the Lobby's answer (#127 review)
+            if (state.match === null && state.matchEnded !== null)
+                return { ...initialGameState, pending: true };
             return {
                 ...state,
                 error: null,

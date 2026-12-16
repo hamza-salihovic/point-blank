@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { chatMessageSchema } from "./socket-events.js";
+import { chatMessageSchema, roomIdSchema } from "./socket-events.js";
 import { publicUserSchema } from "./users.js";
 
 // REST side of the chat (#33); live messages go over the socket (socket-events.ts)
@@ -31,6 +31,20 @@ export const chatConversationSchema = z.object({
   partner: publicUserSchema,
   lastMessage: chatMessageSchema,
 });
+
+// A game invite is a normal chat message: this prefix, then the room id (#35)
+export const GAME_INVITE_PREFIX = "/invite ";
+
+export function formatGameInvite(roomId: string): string {
+  return GAME_INVITE_PREFIX + roomId;
+}
+
+// The room id of an invite message, or null for any other message
+export function parseGameInvite(content: string): string | null {
+  if (!content.startsWith(GAME_INVITE_PREFIX)) return null;
+  const result = roomIdSchema.safeParse(content.slice(GAME_INVITE_PREFIX.length));
+  return result.success ? result.data : null;
+}
 
 export type ChatHistoryQuery = z.infer<typeof chatHistoryQuerySchema>;
 export type ChatConversation = z.infer<typeof chatConversationSchema>;

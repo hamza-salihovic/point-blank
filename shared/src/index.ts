@@ -146,5 +146,8 @@ export {
   CHAT_HISTORY_PAGE_SIZE,
   CHAT_RATE_LIMIT,
   CHAT_RETENTION_DAYS,
+  formatGameInvite,
+  GAME_INVITE_PREFIX,
+  parseGameInvite,
 } from "./chat.js";
 export type { ChatConversation, ChatHistoryQuery } from "./chat.js";
