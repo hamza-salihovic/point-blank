@@ -74,6 +74,7 @@ clean: down
 # Also delete the database, avatars, certificates and images. .env is kept.
 fclean: clean
 	docker compose down -v --rmi all
+	rm -rf match_history
 
 # Rebuild from clean, not fclean, so a habitual make re can't wipe the database
 re: clean up

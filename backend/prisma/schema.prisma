@@ -105,10 +105,16 @@ model ChatMessage {
 
 model Stats {
 	userId		String	@unique
-	gamesWon	Int		@default(0)
-	gamesLost	Int		@default(0)
-	shotsFired	Int		@default(0)
-	playtime	Int		@default(0)
+
+	sp_gamesWon		Int		@default(0)
+	sp_gamesLost	Int		@default(0)
+	sp_shotsFired	Int		@default(0)
+	sp_playtime		Int		@default(0)
+
+	mp_gamesWon		Int		@default(0)
+	mp_gamesLost	Int		@default(0)
+	mp_shotsFired	Int		@default(0)
+	mp_playtime		Int		@default(0)
 
 	user	User	@relation("stats", fields: [userId], references: [id], onDelete: Cascade)
 }

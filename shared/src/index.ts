@@ -140,6 +140,25 @@ export type {
 } from "./friends.js"
 
 export {
+	actionTypeSchema,
+	recorderMatchStatusSchema,
+	actionSchema,
+	roundRecordSchema,
+	matchPlayerSchema,
+	minimalMatchRecordSchema,
+	matchRecordSchema
+} from "./recorder.js"
+export type {
+	ActionType,
+	RecorderMatchStatus,
+	Action,
+	RoundRecord,
+	MatchPlayer,
+	MinimalMatchRecord,
+	MatchRecord
+} from "./recorder.js"
+
+export {
   chatConversationSchema,
   chatHistoryQuerySchema,
   CHAT_CONVERSATION_CAP,
