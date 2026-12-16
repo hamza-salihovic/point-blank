@@ -1,3 +1,4 @@
+import { cookieHeader } from "./session-cookie";
 import { Inject, Injectable, type INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
@@ -9,7 +10,6 @@ import {
 	expect,
 	it,
 } from "vitest";
-import { AUTH_COOKIE } from "../src/auth/auth-cookie";
 import { PrismaService } from "../src/prisma/prisma.service";
 import { createTestApp, resetDatabase } from "./app";
 import {
@@ -37,22 +37,6 @@ const USER2 = {
 
 function register(body: object) {
 	return http().post("/api/auth/register").send(body);
-}
-
-// The raw Set-Cookie line for the session cookie
-function sessionCookie(res: request.Response): string {
-	const header = res.headers["set-cookie"] as string | string[] | undefined;
-	const cookies = Array.isArray(header) ? header : header ? [header] : [];
-	const cookie = cookies.find((c) => c.startsWith(`${AUTH_COOKIE}=`));
-	if (!cookie) {
-	throw new Error(`Response did not set ${AUTH_COOKIE}`);
-	}
-	return cookie;
-}
-
-// "name=value" to send back, as a browser would
-function cookieHeader(res: request.Response): string {
-	return sessionCookie(res).split(";")[0];
 }
 
 function http() {

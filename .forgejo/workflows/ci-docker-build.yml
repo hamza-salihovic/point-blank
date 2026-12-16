@@ -52,7 +52,7 @@ jobs:
           docker run --rm pointblank-dev:campus-uid sh -ec '
             test "$(id -u):$(id -g) $(whoami)" = "102274:4224 dev"
             node -e "const u = require(\"node:os\").userInfo(); if (u.username !== \"dev\" || u.homedir !== \"/home/dev\") process.exit(1)"
-            for dir in /home/dev /npm-cache /app/node_modules /app/backend/node_modules /app/backend/src/generated; do
+            for dir in /home/dev /npm-cache /avatars /app/node_modules /app/backend/node_modules /app/backend/src/generated; do
               test -O "$dir" && test -G "$dir"
             done
           '

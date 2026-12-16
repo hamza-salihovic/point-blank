@@ -114,16 +114,21 @@ export type {
 } from "./socket-events.js";
 
 export {
+	AVATAR_MAX_BYTES,
+	AVATAR_MAX_PIXELS,
+	AVATAR_MIME_TYPES,
 	userIdSchema,
 	avatarUrlSchema,
 	minimalUserSchema,
-	publicUserSchema
+	publicUserSchema,
+	updateProfileSchema
 } from "./users.js"
 export type {
 	UserId,
 	AvatarUrl,
 	MinimalUser,
 	PublicUser,
+	UpdateProfilePayload,
 	UrlQuery
 } from "./users.js"
 

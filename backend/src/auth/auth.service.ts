@@ -16,7 +16,7 @@ const BCRYPT_ROUNDS = 12;
 // Compared against when the email is unknown, so both login failures take the same time
 const DUMMY_HASH = bcrypt.hashSync("no-such-user", BCRYPT_ROUNDS);
 
-const authUserSelect = {
+export const authUserSelect = {
   id: true,
   username: true,
   email: true,

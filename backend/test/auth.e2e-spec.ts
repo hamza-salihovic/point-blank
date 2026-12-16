@@ -1,3 +1,4 @@
+import { sessionCookie, cookieHeader } from "./session-cookie";
 import type { INestApplication } from "@nestjs/common";
 import type { AuthUser, LobbyRoomUpdatedPayload } from "@pointblank/shared";
 import bcrypt from "bcryptjs";
@@ -27,22 +28,6 @@ let prisma: PrismaService;
 
 function http() {
   return request(app.getHttpServer());
-}
-
-// The raw Set-Cookie line for the session cookie
-function sessionCookie(res: request.Response): string {
-  const header = res.headers["set-cookie"] as string | string[] | undefined;
-  const cookies = Array.isArray(header) ? header : header ? [header] : [];
-  const cookie = cookies.find((c) => c.startsWith(`${AUTH_COOKIE}=`));
-  if (!cookie) {
-    throw new Error(`Response did not set ${AUTH_COOKIE}`);
-  }
-  return cookie;
-}
-
-// "name=value" to send back, as a browser would
-function cookieHeader(res: request.Response): string {
-  return sessionCookie(res).split(";")[0];
 }
 
 function register(body: object = PLAYER) {

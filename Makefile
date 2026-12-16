@@ -62,8 +62,8 @@ down:
 test: prepare
 	sh docker-dev.sh test
 
-# Remove what can be rebuilt. The next make up reinstalls the packages. The database and npm's
-# download cache (npm_cache) are kept, so that install doesn't download everything again.
+# Remove what can be rebuilt. The next make up reinstalls the packages. The database and
+# the avatars are kept. So is npm's download cache (npm_cache), which saves downloading everything again.
 # The last two volumes are from before backend and frontend shared one node_modules volume.
 clean: down
 	project=$$(docker compose config | sed -n 's/^name: //p'); \
@@ -71,7 +71,7 @@ clean: down
 		$${project}_backend_node_modules $${project}_frontend_node_modules
 	rm -rf shared/dist backend/dist frontend/dist backend/src/generated
 
-# Also delete the database, certificates and images. .env is kept.
+# Also delete the database, avatars, certificates and images. .env is kept.
 fclean: clean
 	docker compose down -v --rmi all
 

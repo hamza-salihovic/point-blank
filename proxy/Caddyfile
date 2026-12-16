@@ -29,6 +29,10 @@ localhost, {$PUBLIC_HOST:localhost} {
 
 	@backend path /api /api/* /socket.io /socket.io/*
 	handle @backend {
+		@avatar path /api/users/me/avatar /api/users/me/avatar/
+		request_body @avatar {
+			max_size 3MB
+		}
 		# Caddy keeps the Host header and sets X-Forwarded-For/-Proto/-Host on its own
 		reverse_proxy backend:3000
 	}
