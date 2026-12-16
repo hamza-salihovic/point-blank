@@ -1,5 +1,7 @@
 import { Link } from "react-router-dom";
 import { ButtonLink } from "../components/ui/Button";
+import { Icon } from "../components/ui/Icon";
+import { PageHeader } from "../components/ui/PageHeader";
 import { ThemeToggle } from "../components/ui/ThemeToggle";
 import { TEAM_CONTACT } from "../legal";
 import { usePageTitle } from "../hooks/usePageTitle";
@@ -13,12 +15,9 @@ export function Terms()
 	usePageTitle("Terms");
 
 	return (
-		<main className="relative mx-auto w-full max-w-2xl px-5 py-12">
-			<div className="absolute right-5 top-5">
-				<ThemeToggle />
-			</div>
+		<main className="mx-auto w-full max-w-2xl px-5 py-12">
 			<article className="space-y-4 text-sm leading-6 text-muted">
-				<h1 className="font-display text-display text-ink">Terms of Service</h1>
+				<PageHeader title="Terms of Service" action={<ThemeToggle />} />
 				<p>Point Blank is a student project made at 42 Vienna. By creating an account or playing, you agree to these terms.</p>
 				<h2 className={h2Class}>Who can use Point Blank</h2>
 				<ul className={listClass}>
@@ -47,7 +46,7 @@ export function Terms()
 				<p>These terms can change while the project is being developed. The current version is always on this page.</p>
 				<h2 className={h2Class}>Questions</h2>
 				<p>For questions about these terms, or to have your account removed, contact {TEAM_CONTACT}. How your data is handled is explained in the <Link to="/privacy" className="text-ink underline underline-offset-4">Privacy Policy</Link>.</p>
-				<ButtonLink to="/" variant="secondary">Back to Point Blank</ButtonLink>
+				<ButtonLink to="/" variant="secondary"><Icon name="arrow-left" />Back to Point Blank</ButtonLink>
 			</article>
 		</main>
 	);
