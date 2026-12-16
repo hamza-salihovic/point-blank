@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { useGame } from "../game/GameContext";
+import { useUsernames } from "../game/useUsernames";
 import { useEffect, useRef, useState } from "react";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { Footer } from "./Footer";
@@ -30,6 +31,10 @@ export function AppShell()
 	const shownMatchId = useRef<string | null>(null);
 	// A stand-in tab can get a match's end without ever having seen the match (#118)
 	const standaloneResult = state.match === null ? state.matchEnded : null;
+	const standaloneResultPlayers = standaloneResult !== null && standaloneResult.result.kind !== "terminated"
+		? Object.keys(standaloneResult.result.roundWins)
+		: undefined;
+	const usernames = useUsernames(standaloneResultPlayers);
 	const { state: chat } = useChat();
 
 	useEffect(() =>
@@ -95,7 +100,7 @@ export function AppShell()
 								matchId={standaloneResult.matchId}
 								result={standaloneResult.result}
 								playerId={user.id}
-								usernames={{}}
+								usernames={usernames}
 								backToLobby={backToLobby}
 							/>
 						</div>

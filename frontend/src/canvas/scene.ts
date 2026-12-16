@@ -17,7 +17,7 @@ import { whenLoaded } from "./engine/3dSpawn";
 /** Who a shot belongs to. React maps player ids to a side; the scene never sees ids. */
 export type { Side } from "./world/shotgun";
 
-type SceneOptions = { onFps: (fps: number) => void; maxFps?: number; renderScale?: number };
+type SceneOptions = { onFps: (fps: number) => void; maxFps?: number; renderScale?: number; gui?: boolean };
 
 /** Durations, in seconds, that the lil-gui exposes so the animations can be tuned. */
 export type SceneTimings = {
@@ -50,6 +50,10 @@ export type GameScene = {
 	shot(shooter: Side, target: Side, shell: Shell): Promise<void>;
 	roundEnd(winner: Side, matchOver: boolean): Promise<void>;
 	setOpponentAway(away: boolean): void;
+	/** 0..1 health; adds vertex jitter as health drops. */
+	setHealth(health: number): void;
+	/** Visual turn urgency, 0..1. */
+	setUrgency(value: number): void;
 	/** Jumps to a state with no animation and resolves anything still queued. */
 	sync(state: SceneState): void;
 };
@@ -59,14 +63,16 @@ export type GameScene = {
  * Each animation lives in the module that owns what it moves; this file only wires match events to
  * them and advances the clock.
  */
-export function createScene(canvas: HTMLCanvasElement, { onFps, maxFps, renderScale }: SceneOptions): GameScene {
+export function createScene(canvas: HTMLCanvasElement, { onFps, maxFps, renderScale, gui: showGui = true }: SceneOptions): GameScene {
+	const previousRenderScale = psxSettings.renderScale;
+	const baseJitter = psxSettings.jitter;
 	if (renderScale !== undefined) psxSettings.renderScale = renderScale;
 	const ctx = stateInit(canvas);
 
 	const params: SceneTimings = {
 		fade: 0.25,
-		handoff: 0.7,
-		loadout: 2,
+		handoff: 0.5,
+		loadout: 6,
 		aim: 0.45,
 		settle: 0.18,
 		hit: 0.3,
@@ -101,11 +107,13 @@ export function createScene(canvas: HTMLCanvasElement, { onFps, maxFps, renderSc
 			timeline.dispose();
 			loadout.clear();
 			ctx.renderer.setAnimationLoop(null);
-			gui.destroy();
+			gui?.destroy();
 			// LIFO: materials, geometries, listeners and the resize observer.
 			for (let i = ctx.dispose.length - 1; i >= 0; i--) {
 				ctx.dispose[i].dispose();
 			}
+			psxSettings.renderScale = previousRenderScale;
+			psxSettings.jitter = baseJitter;
 		},
 		intro: () => timeline.run(async (animation) => {
 			overlay.reset();
@@ -141,6 +149,15 @@ export function createScene(canvas: HTMLCanvasElement, { onFps, maxFps, renderSc
 			dealer.setAway(away);
 			ctx.invalidate();
 		},
+		setHealth(health: number): void {
+			const missing = 1 - Math.min(1, Math.max(0, health));
+			psxSettings.jitter = baseJitter + missing * 0.035;
+			ctx.invalidate();
+		},
+		setUrgency(value: number): void {
+			room.setUrgency(value);
+			ctx.invalidate();
+		},
 		sync(state: SceneState): void {
 			resetVisuals();
 			shots.place(state.holder);
@@ -149,7 +166,7 @@ export function createScene(canvas: HTMLCanvasElement, { onFps, maxFps, renderSc
 		},
 	};
 
-	const gui = createGui(ctx, room, dealer, shotgun, scene);
+	const gui = showGui ? createGui(ctx, room, dealer, shotgun, scene) : null;
 
 	const updateScene = (dt: number): boolean => {
 		const animated = timeline.update(dt);

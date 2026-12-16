@@ -1,5 +1,11 @@
 import type { MatchResult, PlayerId, RunningMatchSnapshot, ShotOutcome, GameUpdate, MatchSnapshot } from "@pointblank/shared";
 
+export type GameUpdateBatch =
+{
+    readonly matchId: string;
+    readonly updates: readonly GameUpdate[];
+};
+
 export type GameState =
 {
     roomId: string | null;
@@ -12,10 +18,16 @@ export type GameState =
     error: string | null;
     // The current turn's number, sent back with game:shoot so a click can't land in a later turn
     turn: number | null;
+    // Turn deadline in performance.now() time.
+    turnEndsAt: number | null;
+    // Last batch was a timeout auto-shot.
+    timedOut: boolean;
     // endsAt is on performance.now()'s clock: when the opponent's away time runs out
     opponentAway: { userId: PlayerId; endsAt: number } | null;
     pending: boolean;
     awaitingSnapshot: boolean;
+    updateLog: readonly GameUpdateBatch[];
+    syncRevision: number;
 };
 
 export const initialGameState: GameState =
@@ -29,20 +41,24 @@ export const initialGameState: GameState =
     matchEnded: null,
     error: null,
     turn: null,
+    turnEndsAt: null,
+    timedOut: false,
     opponentAway: null,
     pending: false,
     awaitingSnapshot: false,
+    updateLog: [],
+    syncRevision: 0,
 };
 
 export type GameAction =
-    | { type: "game_updates"; matchId: string; updates: readonly GameUpdate[]; turn: number | null }
+    | { type: "game_updates"; matchId: string; updates: readonly GameUpdate[]; turn: number | null; turnEndsAt?: number | null; timedOut?: boolean }
     | { type: "room_created"; roomId: string }
     | { type: "room_updated"; roomId: string; players: string[] }
     | { type: "room_left" }
     | { type: "error"; message: string }
-    | { type: "snapshot"; matchId: string; roomId: string; snapshot: MatchSnapshot; turn: number | null }
+    | { type: "snapshot"; matchId: string; roomId: string; snapshot: MatchSnapshot; turn: number | null; turnEndsAt?: number | null }
     | { type: "player_disconnected"; matchId: string; userId: PlayerId; endsAt: number }
-    | { type: "player_reconnected"; matchId: string; userId: PlayerId }
+    | { type: "player_reconnected"; matchId: string; userId: PlayerId; turnEndsAt?: number | null }
     | { type: "shot_sent" }
     | { type: "connection_lost" }
     | { type: "snapshot_timeout" }
@@ -73,6 +89,8 @@ function applyUpdate(state: GameState, matchId: string, update: GameUpdate): Gam
             roundWinnerId: null,
             matchEnded: null,
             error: null,
+            turnEndsAt: null,
+            timedOut: false,
             opponentAway: null,
             awaitingSnapshot: false,
         };
@@ -87,6 +105,8 @@ function applyUpdate(state: GameState, matchId: string, update: GameUpdate): Gam
             matchId,
             roomId: null,
             roomPlayers: [],
+            turnEndsAt: null,
+            timedOut: false,
             opponentAway: null,
             awaitingSnapshot: false,
             matchEnded: { matchId, result: update.result },
@@ -165,12 +185,25 @@ export function gameReducer(state: GameState, action: GameAction): GameState
     {
         case "game_updates":
         {
+            const hasMatchStart = action.updates.some((update) => update.type === "match_start");
+            const applies = hasMatchStart || state.matchId === null || state.matchId === action.matchId;
+            if (!applies)
+                return (state);
             let next = state;
             for (const update of action.updates)
                 next = applyUpdate(next, action.matchId, update);
+            if (next.matchId !== action.matchId)
+                return (state);
+            const batch: GameUpdateBatch = {
+                matchId: action.matchId,
+                updates: action.updates,
+            };
             return {
                 ...next,
+                updateLog: hasMatchStart ? [batch] : [...state.updateLog, batch],
                 turn: next.matchId === action.matchId ? action.turn : next.turn,
+                turnEndsAt: action.turnEndsAt !== undefined ? action.turnEndsAt : next.turnEndsAt,
+                timedOut: action.timedOut ?? false,
                 pending: false,
                 error: null,
             };
@@ -207,17 +240,32 @@ export function gameReducer(state: GameState, action: GameAction): GameState
                     lastShot: null,
                     roundWinnerId: null,
                     matchEnded: null,
+                    turnEndsAt: action.turnEndsAt !== undefined ? action.turnEndsAt : null,
+                    timedOut: false,
                     opponentAway: null,
                     pending: false,
                     awaitingSnapshot: false,
                     error: null,
+                    updateLog: [],
+                    syncRevision: state.syncRevision + 1,
                 };
             return {
                 ...state,
                 matchId: action.matchId,
+                match: null,
+                roomId: null,
+                roomPlayers: [],
                 turn: null,
+                turnEndsAt: null,
+                timedOut: false,
+                lastShot: null,
+                roundWinnerId: null,
+                opponentAway: null,
+                pending: false,
                 awaitingSnapshot: false,
                 error: null,
+                updateLog: [],
+                syncRevision: state.syncRevision + 1,
                 matchEnded:
                 {
                     matchId: action.matchId,
@@ -241,6 +289,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState
             return {
                 ...state,
                 opponentAway: null,
+                turnEndsAt: action.turnEndsAt !== undefined ? action.turnEndsAt : state.turnEndsAt,
             };
         case "shot_sent":
             return {

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type {
     PlayerId,
     RunningMatchSnapshot,
@@ -5,6 +6,8 @@ import type {
     ShotTarget,
 } from "@pointblank/shared";
 import { Button } from "./ui/Button";
+
+const URGENT_TURN_MS = 10_000;
 
 type GameHudProps =
 {
@@ -17,9 +20,38 @@ type GameHudProps =
     playerId: string;
     usernames: Record<string, string>;
     shoot : (target: ShotTarget) => void;
+    onForfeit: () => void;
     error?: string;
     pending?: boolean;
+    turnEndsAt?: number | null;
+    clockPaused?: boolean;
+    timedOut?: boolean;
+    showShellCounts?: boolean;
 };
+
+function TurnClock({ endsAt, paused }: { endsAt: number | null; paused: boolean })
+{
+    const [now, setNow] = useState(() => performance.now());
+
+    useEffect(() =>
+    {
+        if (paused || endsAt === null)
+            return;
+        const timer = setInterval(() => setNow(performance.now()), 250);
+        return () => clearInterval(timer);
+    }, [endsAt, paused]);
+
+    const remaining = endsAt === null ? 0 : Math.max(0, endsAt - now);
+    const urgent = !paused && remaining <= URGENT_TURN_MS;
+    return (
+        <p
+            role="timer"
+            className={`font-mono text-xs tabular-nums ${urgent ? "text-live-soft motion-safe:animate-pulse" : paused ? "text-faint" : "text-muted"}`}
+        >
+            {paused ? "Turn timer paused" : `Turn timer ${Math.ceil(remaining / 1000)}s`}
+        </p>
+    );
+}
 
 function HpBar({ current, max }: { current: number; max: number })
 {
@@ -37,7 +69,7 @@ function HpBar({ current, max }: { current: number; max: number })
     );
 }
 
-export function GameHud({ state, lastShot, roundWinnerId, playerId, usernames, shoot, error, pending }: GameHudProps)
+export function GameHud({ state, lastShot, roundWinnerId, playerId, usernames, shoot, onForfeit, error, pending, turnEndsAt = null, clockPaused = false, timedOut = false, showShellCounts = false }: GameHudProps)
 {
     const   [firstId, secondId] = state.players;
     if (playerId !== firstId && playerId !== secondId)
@@ -94,13 +126,21 @@ export function GameHud({ state, lastShot, roundWinnerId, playerId, usernames, s
                 <p aria-live="polite" className={`text-sm ${whosTurn ? "text-ink" : "text-muted"}`}>
                     {whosTurn ? "Your turn" : `${enemyName}'s turn`}
                 </p>
-                <p className="text-xs text-muted">
-                    Live {state.shellCounts.live} · Blank {state.shellCounts.blank}
-                </p>
+                {(turnEndsAt !== null || clockPaused) && (
+                    <TurnClock key={`${turnEndsAt ?? "paused"}-${clockPaused}`} endsAt={turnEndsAt} paused={clockPaused} />
+                )}
+                {showShellCounts && (
+                    <p className="text-xs text-muted">
+                        Live {state.shellCounts.live} · Blank {state.shellCounts.blank}
+                    </p>
+                )}
                 {lastShot && (
                     <p key={`${state.round}-${totalShells}`} className="max-w-sm text-sm text-muted motion-safe:animate-last-action">
                         {lastActionText}
                     </p>
+                )}
+                {lastShot && timedOut && (
+                    <p className="text-xs text-warn">Time ran out — auto shot</p>
                 )}
                 {roundOver && (
                     <p key={state.round} className="text-sm font-semibold text-ink motion-safe:animate-round-win motion-reduce:animate-round-win-reduced">
@@ -125,6 +165,7 @@ export function GameHud({ state, lastShot, roundWinnerId, playerId, usernames, s
                 <div className="mt-4 grid gap-2 sm:grid-cols-2">
                     <Button
                         variant="secondary"
+                        className="pointer-events-auto"
                         disabled={!whosTurn || pending}
                         onClick={() => shoot("self")}
                     >
@@ -132,10 +173,25 @@ export function GameHud({ state, lastShot, roundWinnerId, playerId, usernames, s
                     </Button>
                     <Button
                         variant="primary"
+                        className="pointer-events-auto"
                         disabled={!whosTurn || pending}
                         onClick={() => shoot("opponent")}
                     >
                         Shoot {enemyName}
+                    </Button>
+                </div>
+                <div className="mt-2 flex justify-end">
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="pointer-events-auto"
+                        onClick={() => {
+                            if (!window.confirm("Are you sure you want to forfeit the match?"))
+                                return;
+                            onForfeit();
+                        }}
+                    >
+                        Forfeit match
                     </Button>
                 </div>
             </section>

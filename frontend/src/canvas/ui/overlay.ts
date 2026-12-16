@@ -104,10 +104,11 @@ export function createOverlay(ctx: SceneContext, timeline: Timeline): Overlay {
 				animation.fade(screen, "in", fade),
 				animation.fade(card, "in", fade),
 			]);
-			// A finished match keeps the card up; the React layer takes over from there.
-			if (matchOver || !animation.active()) return;
+			if (!animation.active()) return;
 			await animation.wait(seconds);
 			if (!animation.active()) return;
+			// A finished match keeps the card up; the React layer takes over from there.
+			if (matchOver) return;
 			await Promise.all([
 				animation.fade(screen, "out", fade),
 				animation.fade(card, "out", fade),

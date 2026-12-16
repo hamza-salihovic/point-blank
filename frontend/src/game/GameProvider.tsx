@@ -10,6 +10,11 @@ const exceptionSchema = z.object({ message: z.string() });
 //After a reconnect the server send a game:snapshot at once if our match still runs
 const SNAPSHOT_WAIT_MS = 3000;
 
+function turnDeadline(remainingMs: number | null): number | null
+{
+    return remainingMs === null ? null : performance.now() + remainingMs;
+}
+
 export function GameProvider({ children }: { children: ReactNode })
 {
     const [state, dispatch] = useReducer(gameReducer, initialGameState);
@@ -61,7 +66,14 @@ export function GameProvider({ children }: { children: ReactNode })
             const payload = parsePayload("game:updates", raw);
             if (payload === null)
                 return;
-            dispatch({ type: "game_updates", matchId: payload.matchId, updates: payload.updates, turn: payload.turn });
+            dispatch({
+                type: "game_updates",
+                matchId: payload.matchId,
+                updates: payload.updates,
+                turn: payload.turn,
+                turnEndsAt: turnDeadline(payload.turnRemainingMs),
+                timedOut: payload.timedOut,
+            });
         }
         function onSnapshot(raw: unknown)
         {
@@ -69,7 +81,14 @@ export function GameProvider({ children }: { children: ReactNode })
             if (payload === null)
                 return;
             clearTimeout(snapshotTimer);
-            dispatch({ type: "snapshot", matchId: payload.matchId, roomId: payload.roomId, snapshot: payload.snapshot, turn: payload.turn });
+            dispatch({
+                type: "snapshot",
+                matchId: payload.matchId,
+                roomId: payload.roomId,
+                snapshot: payload.snapshot,
+                turn: payload.turn,
+                turnEndsAt: turnDeadline(payload.turnRemainingMs),
+            });
         }
         function onGameError(raw: unknown)
         {
@@ -93,7 +112,12 @@ export function GameProvider({ children }: { children: ReactNode })
             const payload = parsePayload("game:player_reconnected", raw);
             if (payload === null)
                 return;
-            dispatch({ type: "player_reconnected", matchId: payload.matchId, userId: payload.userId });
+            dispatch({
+                type: "player_reconnected",
+                matchId: payload.matchId,
+                userId: payload.userId,
+                turnEndsAt: turnDeadline(payload.turnRemainingMs),
+            });
         }
         function onException(raw: unknown)
         {
