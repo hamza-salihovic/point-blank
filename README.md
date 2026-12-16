@@ -143,8 +143,8 @@ ft_transcendence/
 
 * **Task Tracking:** [Forgejo Issues](https://git.42austria.org/hasaliho/ft_transcendence/issues). The GitHub repository is a mirror and redirects issue creation there.
 * **Wiki:** [Forgejo Wiki](https://git.42austria.org/hasaliho/ft_transcendence/wiki) (setup, git workflow, game mechanics, socket contracts).
-* **Communication Channel:** `[TODO]`
-* **Meeting Schedule:** `[TODO]`
+* **Communication Channel:** Discord (private server)
+* **Meeting Schedule:** Friday 17h00
 * **Git Workflow:** Work on `feat/*` (etc.) from `dev` → PR + review into `dev`; promote stable `dev` → `main`. See [Git & Branching Workflow](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Git-Workflow).
 
 ---
@@ -173,8 +173,8 @@ The schema lives in `backend/prisma/schema.prisma`. On startup the backend appli
 * `User` stores the player's ID, email, username, password hash, optional avatar URL and, for demo accounts, `seedLogin`.
 * `Friendship`: requester, addressee, status (`PENDING`, `ACCEPTED`, `BLOCKED`)
 * `Match`: player1, optional player2, status, optional winner
-* `RoundLog`: match, round number, shooter, target, shell (`LIVE` or `BLANK`), whether the round ended
 * `ChatMessage`: sender, recipient, content, timestamp; kept 30 days, at most 200 per conversation
+* `Stats`: userId, gamesWon, gamesLost, shotsFired, playtime; Stats are counted separately for singleplayer (bot) and multiplayer matches and prefixed with `sp_` and `mp_` respectively.
 
 ---
 
