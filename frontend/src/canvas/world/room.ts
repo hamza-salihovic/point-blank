@@ -21,6 +21,8 @@ export type Room = {
 		flickerSpeed: number;
 	};
 	apply(): void;
+	/** 0..1 turn urgency for the lamp flicker. */
+	setUrgency(value: number): void;
 	update(dt: number): boolean;
 };
 
@@ -113,6 +115,7 @@ export function createRoom(ctx: SceneContext): Room {
 	group.add(fillRight);
 
 	let time = 0;
+	let urgency = 0;
 	// Last values pushed into the lamp; the update reports a change only when these move.
 	let lastIntensity = -1;
 	let lastColor = "";
@@ -135,10 +138,15 @@ export function createRoom(ctx: SceneContext): Room {
 			fillLeft.intensity = params.fillIntensity;
 			fillRight.intensity = params.fillIntensity;
 		},
+		setUrgency(value: number): void {
+			urgency = Math.min(1, Math.max(0, value));
+		},
 		update(dt: number): boolean {
 			time += dt;
-			const flicker = 0.05 * Math.sin(time * params.flickerSpeed) + 0.05 * Math.sin(time * params.flickerSpeed * 1.43);
-			const brightness = 1 - params.flickerAmount * flicker;
+			const speed = params.flickerSpeed * (1 + urgency * 1.6);
+			const strength = params.flickerAmount * (1 + urgency * 1.8);
+			const flicker = 0.05 * Math.sin(time * speed) + 0.05 * Math.sin(time * speed * 1.43);
+			const brightness = 1 - strength * flicker;
 			const intensity = params.lampIntensity * brightness;
 			// With the flicker off this settles to one value and stops asking for frames.
 			if (intensity === lastIntensity && params.lampColor === lastColor) return false;

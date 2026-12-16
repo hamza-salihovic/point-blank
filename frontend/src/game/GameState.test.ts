@@ -65,6 +65,107 @@ describe("gameReducer: a match_end after a reconnect (#118)", () => {
     });
 });
 
+describe("gameReducer: batch log and turn tracking", () => {
+    it("records a match_start batch with its turn, deadline, and timeout flag", () => {
+        const next = gameReducer(initialGameState, {
+            type: "game_updates",
+            matchId: M1,
+            updates: [start],
+            turn: 1,
+            turnEndsAt: 1_000,
+            timedOut: true,
+        });
+
+        expect(next.updateLog).toEqual([{ matchId: M1, updates: [start] }]);
+        expect(next.turn).toBe(1);
+        expect(next.turnEndsAt).toBe(1_000);
+        expect(next.timedOut).toBe(true);
+        expect(next.syncRevision).toBe(0);
+    });
+
+    it("appends later batches and updates the turn deadline and timeout flag", () => {
+        const playing = gameReducer(initialGameState, {
+            type: "game_updates",
+            matchId: M1,
+            updates: [start],
+            turn: 1,
+            turnEndsAt: 1_000,
+        });
+        const shot: GameUpdate = {
+            type: "shot_outcome",
+            shooterId: "alice",
+            targetId: "bob",
+            shell: "live",
+            targetHp: 2,
+        };
+        const next = gameReducer(playing, {
+            type: "game_updates",
+            matchId: M1,
+            updates: [shot],
+            turn: 2,
+            turnEndsAt: 2_000,
+            timedOut: true,
+        });
+
+        expect(next.updateLog).toHaveLength(2);
+        expect(next.updateLog[1]).toEqual({ matchId: M1, updates: [shot] });
+        expect(next.turn).toBe(2);
+        expect(next.turnEndsAt).toBe(2_000);
+        expect(next.timedOut).toBe(true);
+    });
+
+    it("keeps the existing deadline when a batch omits it", () => {
+        const playing = gameReducer(initialGameState, {
+            type: "game_updates",
+            matchId: M1,
+            updates: [start],
+            turn: 1,
+            turnEndsAt: 1_000,
+        });
+        const next = gameReducer(playing, {
+            type: "game_updates",
+            matchId: M1,
+            updates: [],
+            turn: 1,
+        });
+
+        expect(next.turnEndsAt).toBe(1_000);
+        expect(next.timedOut).toBe(false);
+    });
+
+    it("resets the update log and bumps syncRevision on a snapshot", () => {
+        const playing = gameReducer(initialGameState, { type: "game_updates", matchId: M1, updates: [start], turn: 1 });
+        const next = gameReducer(playing, {
+            type: "snapshot",
+            matchId: M1,
+            roomId: "room-1",
+            snapshot: running,
+            turn: 4,
+            turnEndsAt: 5_000,
+        });
+
+        expect(next.updateLog).toEqual([]);
+        expect(next.syncRevision).toBe(playing.syncRevision + 1);
+        expect(next.turn).toBe(4);
+        expect(next.turnEndsAt).toBe(5_000);
+        expect(next.timedOut).toBe(false);
+    });
+
+    it("ignores an orphan batch when no match is active", () => {
+        const waiting = { ...initialGameState, awaitingSnapshot: true };
+        const next = gameReducer(waiting, {
+            type: "game_updates",
+            matchId: M1,
+            updates: [{ type: "loadout_announcement", shellCounts: { live: 1, blank: 1 } }],
+            turn: 7,
+            turnEndsAt: 9_000,
+            timedOut: true,
+        });
+
+        expect(next).toEqual(waiting);
+    });
+});
+
 describe("gameReducer: a Lobby request after a match (#127 review)", () => {
     it("drops a lone result so the Lobby's answer is visible", () => {
         expect(gameReducer(standaloneResult, { type: "lobby_request" })).toEqual({ ...initialGameState, pending: true });
