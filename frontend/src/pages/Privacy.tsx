@@ -53,7 +53,7 @@ export function Privacy()
 				</p>
 				<h2 className={h2Class}>Where it is stored and who can see it</h2>
 				<p>
-					All data is stored in this project's own PostgreSQL database, on the computer the project runs on. It is never sold or passed on and the site loads nothing from other servers. No external fonts, scripts or services.
+					We store avatars as files and other account data in PostgreSQL on the computer running this project. It is never sold or passed on and the site loads nothing from other servers. No external fonts, scripts or services.
 					Other players can see your username, your avatar and your game results. Your email address and your messages to other people are not shown to anyone else.
 				</p>
 				<h2 className={h2Class}>Deleting your account</h2>

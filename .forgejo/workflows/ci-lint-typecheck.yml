@@ -56,7 +56,7 @@ jobs:
         run: |
           SUDO=$(command -v sudo || true)
           $SUDO apt-get update -qq
-          $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql > /dev/null
+          $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql python3-pil > /dev/null
           $SUDO service postgresql start
           $SUDO su postgres -c "psql -q -c \"CREATE USER ci WITH SUPERUSER PASSWORD 'ci';\""
           pg_isready -h localhost -p 5432

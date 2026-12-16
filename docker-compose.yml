@@ -68,7 +68,7 @@ services:
       start_period: 600s
 
   # Named volumes keep their old owner when the image's UID changes. Repair only
-  # the npm volumes, never the repository or database. Skip the walk on normal boots.
+  # the volumes the backend writes to, never the repository or database. Skip the walk on normal boots.
   # Each volume is mounted under /volumes, so the loop needs no list of its own.
   permissions:
     image: pointblank-dev
@@ -80,6 +80,7 @@ services:
       - node_modules:/volumes/node_modules
       - backend_workspace_node_modules:/volumes/backend_workspace_node_modules
       - npm_cache:/volumes/npm_cache
+      - avatars:/volumes/avatars
     command:
       - sh
       - -ec
@@ -116,6 +117,8 @@ services:
       # npm's download cache: a reinstall after a lockfile change or make clean takes the
       # packages from here instead of downloading all of them again
       - npm_cache:/npm-cache
+      # Uploaded avatars. make clean keeps them, like the database rows that point to them.
+      - avatars:/avatars
     env_file:
       - .env
     environment:
@@ -174,3 +177,4 @@ volumes:
   node_modules:
   backend_workspace_node_modules:
   npm_cache:
+  avatars:

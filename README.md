@@ -57,7 +57,7 @@ To change a port, set `HTTP_PORT` or `HTTPS_PORT` in `.env` and run `make up` ag
 
 On a fresh checkout, Make copies the development settings from `.env.example` and generates a random `JWT_SECRET`. It leaves an existing `.env` alone. If yours predates the auth API, add `JWT_SECRET` with a value from `openssl rand -hex 32`. Keep `.env` private. Postgres is accessible only on the Docker network.
 
-The `Makefile` wraps the common commands. `make up` (or just `make`) starts the stack in the background and waits for the site and API to respond. `make down` stops it. `make test` runs the frontend, backend and end-to-end tests. `make clean` removes the packages and build output but keeps the database and npm's download cache, and `make re` runs `clean` and then `up`. `make fclean` also deletes the database, certificates, and images.
+The `Makefile` wraps the common commands. `make up` (or just `make`) starts the stack in the background and waits for the site and API to respond. `make down` stops it. `make test` runs the frontend, backend and end-to-end tests. `make clean` removes the packages and build output but keeps the database, uploaded avatars and npm's download cache, and `make re` runs `clean` and then `up`. `make fclean` also deletes the database, avatars, certificates, and images.
 
 After pulling changes, run `make up`. A changed `package-lock.json` restarts both app containers so the backend can reinstall dependencies before the frontend uses them. A change to `shared/` or `backend/prisma/` restarts only the backend, which rebuilds shared, regenerates the Prisma client and applies new migrations. The first install needs the network. Later installs reuse npm's download cache. `make test` installs into its own temporary volumes, so it never touches the packages or the Prisma client of a running stack.
 
@@ -68,7 +68,7 @@ The local Make commands skip BuildKit's default provenance metadata so repeated 
 ### Troubleshooting on a workstation
 
 * Run `make doctor` to check the Docker and Compose versions, daemon mode, container UID and GID, and service status. It also validates the Compose configuration.
-* A `permissions` container with `Exited (0)` is expected. It checks ownership of the two dependency volumes and npm cache before startup. It has no access to your checkout or database.
+* A `permissions` container with `Exited (0)` is expected. It checks ownership of the two dependency volumes, the npm cache and the avatars before startup. It has no access to your checkout or database.
 * If the image build fails, look at the first error in `make up`. There may be no service logs yet. Once containers start, use `docker compose logs --tail=80 backend frontend`.
 * If a port is busy, set a different one in `.env` and rerun `make up`. On a school PC choose ports above 1023.
 
@@ -104,7 +104,7 @@ docker compose exec backend npx -w @pointblank/backend vitest run src/auth/jwt-a
 docker compose exec backend npx -w @pointblank/backend vitest run --config vitest.config.e2e.mts -t "login"
 ```
 
-The same `npm test` / `npm run test:e2e` work on the host (on Node 22, 22.22.3+ is recommended) once `.env` points `DATABASE_URL` at a reachable Postgres. CI runs both in *CI - Lint & Typecheck*.
+The same `npm test` / `npm run test:e2e` work on the host (on Node 22, 22.22.3+ is recommended) once `.env` points `DATABASE_URL` at a reachable Postgres. The avatar tests in `test:e2e` also need Pillow for the `python3` on your `PATH`. Install `python3-pil` on Debian or Ubuntu, or install `pillow` in an active virtual environment. `pip install --user` won't work because the backend runs Python in isolated mode. CI runs both in *CI - Lint & Typecheck*.
 
 ### Directory Structure
 
@@ -155,7 +155,7 @@ ft_transcendence/
 | --- | --- | --- | --- |
 | **Frontend** | React (Vite) + TypeScript | In the repo | Unified language with the backend; pairs with React Three Fiber later. |
 | **Styling** | Tailwind CSS | In the repo | Utility styling for the UI. |
-| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, and `friends` exist. Health, the dev user list, auth (`/api/auth/register`, `login`, `logout`, `session`, `me`) and direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`) are implemented. |
+| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, and `friends` exist. Health, the dev user list, auth (`/api/auth/register`, `login`, `logout`, `session`, `me`), profile updates (`PATCH /api/users/me`, include `currentPassword` when changing email), avatar uploads (`POST /api/users/me/avatar`, PNG/JPG/WEBP up to 2 MiB and 16 megapixels, each side 2–16384 px, static images only, saved as WebP up to 512 px, five attempts per minute per user) and direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`) are implemented. |
 | **Database & ORM** | PostgreSQL + Prisma 7 | In the repo | Schema, initial migration, and seed run on startup. |
 | **Validation** | Zod | In the repo | Shared game-state and socket-event contracts in `shared/`. |
 | **Auth** | bcrypt + JWT (`@nestjs/jwt`) | In the repo | Passwords are hashed with bcrypt. An `HttpOnly`, `Secure`, `SameSite=Lax` cookie holds the JWT. On page load, `GET /api/auth/session` returns the user or 204 for a guest. The protected `/api/auth/me` route still requires a valid session. |
@@ -168,9 +168,9 @@ ft_transcendence/
 
 ## Database Schema
 
-v1 lives in `backend/prisma/schema.prisma`. `make up` applies `backend/prisma/migrations/20261022083000_init` and seeds the five users.
+The schema lives in `backend/prisma/schema.prisma`. On startup the backend applies pending migrations and seeds five demo accounts. Each has a permanent `seedLogin` so restarting applies `SEED_USER_PASSWORD` to the same account even after a profile edit. If you change a demo account's email, use the new address to log in.
 
-* `User`: id, email, username, passwordHash, optional avatarUrl, wins, losses
+* `User` stores the player's ID, email, username, password hash, optional avatar URL and, for demo accounts, `seedLogin`.
 * `Friendship`: requester, addressee, status (`PENDING`, `ACCEPTED`, `BLOCKED`)
 * `Match`: player1, optional player2, status, optional winner
 * `RoundLog`: match, round number, shooter, target, shell (`LIVE` or `BLANK`), whether the round ended
