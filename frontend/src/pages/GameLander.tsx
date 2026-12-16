@@ -21,14 +21,15 @@ useEffect(() => {
 	if (canvas === null) {
 		return;
 	}
-	return createScene(canvas, {
+	const scene = createScene(canvas, {
 		onFps: (fps) => { //fps updater
 			if (fpsRef.current !== null) {
 			fpsRef.current.textContent = `fps: ${fps}`;
 			}
 		},
-		},);
-	}, [webgl]);
+	});
+	return () => scene.dispose();
+}, [webgl]);
 
 	return (
 	<main className="flex h-dvh min-h-0 flex-col gap-3 bg-canvas p-5 text-ink">

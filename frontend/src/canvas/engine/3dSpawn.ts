@@ -37,26 +37,41 @@ const collectModelResources = (object: THREE.Object3D): ModelResources => {
 type ModelOptions = {
 	scale: number,
 	renderorder: number,
-	onLoad: (model: THREE.Group) => void,
+	onLoad: (model: THREE.Group, container: THREE.Group) => void,
 	onError: (error: unknown) => void,
 };
 
-/** Frees a model that arrived after its scene was disposed; nothing registered it, so do it here. */
-const release = (object: THREE.Object3D): void => {
+/**
+ * Frees every geometry, material and texture under an object. Used for models that arrived after
+ * their scene was disposed, and for previews the caller owns; meshes share resources, so each is
+ * disposed once.
+ */
+export function disposeObject(object: THREE.Object3D): void {
 	const resources = collectModelResources(object);
 	for (const geometry of resources.geometries) geometry.dispose();
 	for (const texture of resources.textures) texture.dispose();
 	for (const material of resources.materials) material.dispose();
-};
+}
+
+const modelLoads = new WeakMap<THREE.Object3D, Promise<void>>();
+
+/** Resolves once a spawned model's children exist (or once its load has failed), never rejects. */
+export function whenLoaded(object: THREE.Object3D): Promise<void> {
+	return modelLoads.get(object) ?? Promise.resolve();
+}
 
 export function spawnModel(ctx: SceneContext, url: string, options: Partial<ModelOptions> = {}): THREE.Group {
 	const { scale = 1, renderorder = 0, onLoad, onError } = options;
 	const group = new THREE.Group();
+	let resolveLoad = (): void => {};
+	const loaded = new Promise<void>((resolve) => { resolveLoad = resolve; });
+	modelLoads.set(group, loaded);
 	modelLoader.load(url, (gltf) => {
 		// StrictMode mounts, then unmounts, then mounts again: mount 1's files can land after
 		// its scene is gone, and registering them there would leak the geometry and materials.
 		if (ctx.torn) {
-			release(gltf.scene);
+			disposeObject(gltf.scene);
+			resolveLoad();
 			return;
 		}
 		const model = gltf.scene;
@@ -74,17 +89,26 @@ export function spawnModel(ctx: SceneContext, url: string, options: Partial<Mode
 			resources.meshes[0].onBeforeRender = (renderer) => { renderer.clearDepth(); };
 		}
 		group.add(model);
-		onLoad?.(model);
+		onLoad?.(model, group);
+		resolveLoad();
 		ctx.invalidate();
 	}, undefined, (error) => {
 		if (onError) {
 			onError(error);
-			return;
+		} else {
+			// eslint-disable-next-line no-console -- model load failures need a visible diagnostic
+			console.warn(`Failed to load model "${url}"`, error);
 		}
-		// eslint-disable-next-line no-console -- model load failures need a visible diagnostic
-		console.warn(`Failed to load model "${url}"`, error);
+		resolveLoad();
 	});
 	return group;
+}
+
+/** Loads a model for one-off use; the caller owns and disposes it. */
+export function loadModel(url: string): Promise<THREE.Group> {
+	return new Promise((resolve, reject) => {
+		modelLoader.load(url, (gltf) => { resolve(gltf.scene); }, undefined, reject);
+	});
 }
 
 type OrbOptions = { color: THREE.ColorRepresentation; radius: number; detail: number };
@@ -129,7 +153,7 @@ type LabelOptions = Partial<LabelStyle>;
 export function spawnLabel(ctx: SceneContext, options: LabelOptions = {}): THREE.Sprite {
 	const texture = ctx.touch(new THREE.CanvasTexture(document.createElement("canvas")));
 	texture.colorSpace = THREE.SRGBColorSpace;
-	const sprite = new THREE.Sprite(ctx.touch(new THREE.SpriteMaterial({ map: texture, transparent: true })));
+	const sprite = new THREE.Sprite(ctx.touch(new THREE.SpriteMaterial({ map: texture, transparent: true, name: "label" })));
 	sprite.userData = { text: "placeholder", background: "#3a6", color: "#fff", scale: 0.5, ...options };
 	updateLabel(sprite);
 	return sprite;

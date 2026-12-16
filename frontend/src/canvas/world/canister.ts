@@ -5,6 +5,10 @@ import type { SceneContext } from "../engine/stateInit";
 import liveUrl from "../../assets/models/Shell_live.glb?url"
 import blankUrl from "../../assets/models/Shell_blank.glb?url"
 
+/** The two case models, also used by the loadout preview. */
+export const LIVE_SHELL_URL = liveUrl;
+export const BLANK_SHELL_URL = blankUrl;
+
 // How many spent cases lie on the table before the oldest one is reused.
 const POOL = 3;
 // Seconds a case stays on the table before its body is parked.
@@ -54,8 +58,8 @@ export function createCanisters(ctx: SceneContext): Canisters {
 			},
 		});
 	};
-	load("live", liveUrl);
-	load("blank", blankUrl);
+	load("live", LIVE_SHELL_URL);
+	load("blank", BLANK_SHELL_URL);
 
 	const slots: Slot[] = [];
 	let next = 0;
