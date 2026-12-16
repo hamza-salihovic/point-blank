@@ -8,6 +8,8 @@ import { App } from "./App";
 import { AuthContext } from "./auth/AuthContext";
 import { GameContext } from "./game/GameContext";
 import { gameReducer, initialGameState } from "./game/GameState";
+import { ChatContext } from "./chat/ChatContext";
+import { initialChatState } from "./chat/ChatState";
 import { ThemeProvider } from "./theme/ThemeProvider";
 
 // jsdom has no matchMedia, which ThemeProvider reads on first render
@@ -37,14 +39,16 @@ function StandInTab({ start }: { start: string })
     return (
         <AuthContext value={{ user, loading: false, login: vi.fn(), register: vi.fn(), logout: vi.fn() }}>
             <GameContext value={{ state, dispatch }}>
-                <ThemeProvider>
-                    <MemoryRouter initialEntries={[start]}>
-                        <App />
-                    </MemoryRouter>
-                </ThemeProvider>
-                <button onClick={() => dispatch({ type: "game_updates", matchId: MATCH_ID, updates: [terminated], turn: null })}>
-                    server sends the termination
-                </button>
+                <ChatContext value={{ state: initialChatState, dispatch: vi.fn(), challenge: vi.fn(), retryInvite: vi.fn() }}>
+                    <ThemeProvider>
+                        <MemoryRouter initialEntries={[start]}>
+                            <App />
+                        </MemoryRouter>
+                    </ThemeProvider>
+                    <button onClick={() => dispatch({ type: "game_updates", matchId: MATCH_ID, updates: [terminated], turn: null })}>
+                        server sends the termination
+                    </button>
+                </ChatContext>
             </GameContext>
         </AuthContext>
     );

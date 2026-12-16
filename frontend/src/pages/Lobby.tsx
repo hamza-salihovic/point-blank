@@ -9,6 +9,7 @@ import {
 	type LobbyPlayBotInput,
 } from "@pointblank/shared";
 import { useAuth } from "../auth/AuthContext";
+import { useChat } from "../chat/ChatContext";
 import { Alert } from "../components/ui/Alert";
 import { Button, ButtonLink } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
@@ -30,6 +31,7 @@ export function Lobby()
 	const { user } = useAuth();
 	const usernames = useUsernames(state.roomPlayers);
 	const disabled = socketStatus !== "connected" || state.pending;
+	const { state: chat, retryInvite } = useChat();
 
 	function send(event: "lobby:create_room" | "lobby:join_room")
 	{
@@ -57,6 +59,8 @@ export function Lobby()
 	{
 		const roomId = state.roomId;
 		const matchRunning = state.match !== null && state.matchEnded === null;
+		// Only this room's invite: an old one for a room that's gone stays hidden
+		const invite = chat.invite?.roomId === roomId ? chat.invite : null;
 
 		return (
 			<main className="h-full overflow-y-auto px-5 py-12">
@@ -78,6 +82,13 @@ export function Lobby()
 						) : (
 							<>
 								{state.roomPlayers.length < 2 && <p className="text-sm text-muted">Waiting for opponent...</p>}
+								{invite?.status === "sending" && <p className="text-sm text-muted">Sending your invite to {invite.partner.username}...</p>}
+								{invite?.status === "failed" && (
+									<>
+										<Alert variant="error">{invite.partner.username} didn't get your invite: {invite.error}</Alert>
+										<Button variant="secondary" full disabled={socketStatus !== "connected"} onClick={retryInvite}>Send the invite again</Button>
+									</>
+								)}
 								<Button
 									variant="secondary"
 									full

@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AuthContext } from "./auth/AuthContext";
+import { ChatProvider } from "./chat/ChatProvider";
 import { GameProvider } from "./game/GameProvider";
 import { socket } from "./socket/socket";
 import { SocketProvider } from "./socket/SocketProvider";
@@ -46,10 +47,12 @@ beforeEach(() => {
             <AuthContext value={{ user, loading: false, login: vi.fn(), register: vi.fn(), logout: vi.fn() }}>
                 <SocketProvider>
                     <GameProvider>
-                        <MemoryRouter initialEntries={["/lobby"]}>
-                            <App />
-                            <Location />
-                        </MemoryRouter>
+                        <ChatProvider>
+                            <MemoryRouter initialEntries={["/lobby"]}>
+                                <App />
+                                <Location />
+                            </MemoryRouter>
+                        </ChatProvider>
                     </GameProvider>
                 </SocketProvider>
             </AuthContext>

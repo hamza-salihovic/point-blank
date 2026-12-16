@@ -64,3 +64,17 @@ describe("gameReducer: a match_end after a reconnect (#118)", () => {
         expect(next.error).toBeNull();
     });
 });
+
+describe("gameReducer: a Lobby request after a match (#127 review)", () => {
+    it("drops a lone result so the Lobby's answer is visible", () => {
+        expect(gameReducer(standaloneResult, { type: "lobby_request" })).toEqual({ ...initialGameState, pending: true });
+    });
+
+    it("keeps a running match", () => {
+        const playing = gameReducer(initialGameState, { type: "game_updates", matchId: M1, updates: [start], turn: 1 });
+        const next = gameReducer(playing, { type: "lobby_request" });
+
+        expect(next.match).toBe(playing.match);
+        expect(next.pending).toBe(true);
+    });
+});

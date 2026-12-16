@@ -6,6 +6,7 @@ import "./index.css";
 import { AuthProvider } from "./auth/AuthProvider";
 import { SocketProvider } from "./socket/SocketProvider";
 import { GameProvider } from "./game/GameProvider";
+import { ChatProvider } from "./chat/ChatProvider";
 import { ThemeProvider } from "./theme/ThemeProvider";
 
 const root = document.getElementById("root");
@@ -22,9 +23,11 @@ createRoot(root).render(
               listeners are attached before the socket connects and no snapshot is missed.
           */}
           <GameProvider>
-            <BrowserRouter>
-              <App />
-            </BrowserRouter>
+            <ChatProvider>
+              <BrowserRouter>
+                <App />
+              </BrowserRouter>
+            </ChatProvider>
           </GameProvider>
         </SocketProvider>
       </AuthProvider>

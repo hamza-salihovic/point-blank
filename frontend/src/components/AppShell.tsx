@@ -1,13 +1,15 @@
 import { Link, NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { useGame } from "../game/GameContext";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConnectionStatus } from "./ConnectionStatus";
 import { Footer } from "./Footer";
 import { MatchResult } from "./MatchResult";
+import { SocialDrawer } from "./social/SocialDrawer";
 import { Button, ButtonLink } from "./ui/Button";
 import { Logo } from "./ui/Logo";
 import { ThemeToggle } from "./ui/ThemeToggle";
+import { useChat } from "../chat/ChatContext";
 
 function navLinkClass({ isActive }: { isActive: boolean }): string
 {
@@ -21,12 +23,14 @@ export function AppShell()
 	const { state, dispatch } = useGame();
 	const n = useNavigate();
 	const location = useLocation();
+	const [socialOpen, setSocialOpen] = useState(false);
 	const matchId = state.matchId;
 	const roomId = state.roomId;
 	const matchOver = state.matchEnded !== null;
 	const shownMatchId = useRef<string | null>(null);
 	// A stand-in tab can get a match's end without ever having seen the match (#118)
 	const standaloneResult = state.match === null ? state.matchEnded : null;
+	const { state: chat } = useChat();
 
 	useEffect(() =>
 	{
@@ -69,27 +73,38 @@ export function AppShell()
 						{user && <p className="text-xs text-muted">{user.username}</p>}
 						<ConnectionStatus />
 						<ThemeToggle />
+						<Button variant="secondary" size="sm" aria-expanded={socialOpen} onClick={() => setSocialOpen(!socialOpen)} className="relative">
+							Friends
+							{chat.unread.length > 0 && (
+								<span className="absolute -right-1 -top-1 size-2.5 rounded-full bg-live">
+									<span className="sr-only">, new messages</span>
+								</span>
+							)}
+						</Button>
 						<Button variant="ghost" size="sm" onClick={handleLogout}>logout</Button>
 						<ButtonLink to="/login" variant="secondary" size="sm">switch account</ButtonLink>
 					</div>
 				</div>
 			</header>
 
-			<main className="min-h-0 flex-1 overflow-hidden">
-				{standaloneResult !== null && user !== null ? (
-					<div className="h-full overflow-y-auto">
-						<MatchResult
-							matchId={standaloneResult.matchId}
-							result={standaloneResult.result}
-							playerId={user.id}
-							usernames={{}}
-							backToLobby={backToLobby}
-						/>
-					</div>
-				) : (
-					<Outlet />
-				)}
-			</main>
+			<div className="flex min-h-0 flex-1">
+				<main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+					{standaloneResult !== null && user !== null ? (
+						<div className="h-full overflow-y-auto">
+							<MatchResult
+								matchId={standaloneResult.matchId}
+								result={standaloneResult.result}
+								playerId={user.id}
+								usernames={{}}
+								backToLobby={backToLobby}
+							/>
+						</div>
+					) : (
+						<Outlet />
+					)}
+				</main>
+				{socialOpen && <SocialDrawer onClose={() => setSocialOpen(false)} />}
+			</div>
 
 			<Footer />
 		</div>
