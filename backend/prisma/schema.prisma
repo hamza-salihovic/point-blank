@@ -79,6 +79,7 @@ model Friendship {
 	target		User	@relation("friendsFrom", fields: [targetId], references: [id], onDelete: Cascade)
 
 	@@unique([requesterId, targetId])
+	@@index([targetId, status])
 }
 
 // ---------- Direct messages ----------
