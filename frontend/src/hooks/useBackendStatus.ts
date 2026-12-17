@@ -18,7 +18,7 @@ type BackendStatus = {
 
 export function useBackendStatus(): BackendStatus {
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [users, setUsers] = useState<DevUser[]>([]);
+  //const [users, setUsers] = useState<DevUser[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -36,15 +36,15 @@ export function useBackendStatus(): BackendStatus {
         setHealth(healthBody);
         setError(null);
 
-        const usersResponse = await fetch("/api/dev/users", {
+        /* const usersResponse = await fetch("/api/dev/users", {
           signal: controller.signal,
         });
         if (!usersResponse.ok) {
           throw new Error(`Could not load seeded users (${usersResponse.status})`);
         }
         const usersBody = (await usersResponse.json()) as DevUser[];
-
-        setUsers(usersBody);
+		
+        setUsers({});*/
       } catch (caught) {
         if (caught instanceof DOMException && caught.name === "AbortError") {
           return;
@@ -57,5 +57,5 @@ export function useBackendStatus(): BackendStatus {
     return () => controller.abort();
   }, []);
 
-  return { health, users, error };
+  return { health, users: [], error };
 }
