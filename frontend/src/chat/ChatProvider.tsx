@@ -1,4 +1,4 @@
-import { formatGameInvite } from "@pointblank/shared";
+import { CHAT_TYPING_TTL_MS, formatGameInvite } from "@pointblank/shared";
 import { useEffect, useReducer, useRef, type ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { parsePayload } from "../socket/EventParsing";
@@ -15,6 +15,12 @@ export function ChatProvider({ children }: { children: ReactNode })
     const { dispatch: gameDispatch } = useGame();
     // The socket handlers below are set up once, so they read the invite from here instead of from state
     const inviteRef = useRef<ChatInvite | null>(null);
+    const openPartnerRef = useRef<string | null>(null);
+
+    useEffect(() =>
+    {
+        openPartnerRef.current = state.openPartnerId;
+    }, [state.openPartnerId]);
 
     useEffect(() =>
     {
@@ -26,6 +32,8 @@ export function ChatProvider({ children }: { children: ReactNode })
         if (userId === null)
             return;
         const myId = userId;
+        // One pulse keeps "typing" alive for CHAT_TYPING_TTL_MS; each new one restarts it
+        let typingTimer: ReturnType<typeof setTimeout> | undefined;
         function onMessage(raw: unknown)
         {
             const payload = parsePayload("chat:message", raw);
@@ -59,11 +67,36 @@ export function ChatProvider({ children }: { children: ReactNode })
         {
             dispatch({ type: "invite_cleared" });
         }
+        function onTyping(raw: unknown)
+        {
+            const payload = parsePayload("chat:typing", raw);
+            if (payload === null || payload.senderUserId !== openPartnerRef.current)
+                return;
+            clearTimeout(typingTimer);
+            dispatch({ type: "typing_started", partnerId: payload.senderUserId });
+            typingTimer = setTimeout(() => dispatch({ type: "typing_stopped" }), CHAT_TYPING_TTL_MS);
+        }
+        function onDisconnect()
+        {
+            clearTimeout(typingTimer);
+            dispatch({ type: "typing_stopped" });
+        }
+        function onRead(raw: unknown)
+        {
+            const payload = parsePayload("chat:read", raw);
+            if (payload === null)
+                return;
+            dispatch({ type: "messages_read", messageIds: payload.messageIds, readAt: payload.readAt });
+        }
+    
         socket.on("chat:message", onMessage);
         socket.on("chat:error", onError);
         socket.on("lobby:room_created", onRoomCreated);
         socket.on("lobby:error", onLobbyError);
         socket.on("lobby:room_left", onRoomLeft);
+        socket.on("chat:typing", onTyping);
+        socket.on("disconnect", onDisconnect);
+        socket.on("chat:read", onRead);
         return () =>
         {
             socket.off("chat:message", onMessage);
@@ -71,6 +104,10 @@ export function ChatProvider({ children }: { children: ReactNode })
             socket.off("lobby:room_created", onRoomCreated);
             socket.off("lobby:error", onLobbyError);
             socket.off("lobby:room_left", onRoomLeft);
+            socket.off("chat:typing", onTyping);
+            socket.off("disconnect", onDisconnect);
+            socket.off("chat:read", onRead);
+            clearTimeout(typingTimer);
             dispatch({ type: "reset" });
         };
     }, [userId]);
