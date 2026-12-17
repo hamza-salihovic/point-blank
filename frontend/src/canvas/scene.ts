@@ -111,7 +111,12 @@ export function createScene(canvas: HTMLCanvasElement, { onFps, onShotFired, max
 			gui?.destroy();
 			// LIFO: materials, geometries, listeners and the resize observer.
 			for (let i = ctx.dispose.length - 1; i >= 0; i--) {
-				ctx.dispose[i].dispose();
+				try {
+					ctx.dispose[i].dispose();
+				} catch (error) {
+					// eslint-disable-next-line no-console -- scene cleanup failures need a visible diagnostic
+					console.warn("3D scene dispose step failed", error);
+				}
 			}
 			psxSettings.renderScale = previousRenderScale;
 			psxSettings.jitter = baseJitter;

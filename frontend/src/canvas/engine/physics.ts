@@ -54,7 +54,13 @@ export async function createPhysics(ctx: SceneContext): Promise<Physics> {
 	// touched again, instead of throwing once per frame.
 	let disposed = false;
 	let failure: unknown = null;
-	ctx.touch({ dispose() { disposed = true; world.free(); } });
+	ctx.touch({
+		dispose() {
+			if (disposed || failure !== null) return;
+			disposed = true;
+			world.free();
+		},
+	});
 
 	let acc = 0;
 	const pending: THREE.Object3D[] = [];
