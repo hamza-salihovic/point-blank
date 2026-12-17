@@ -28,14 +28,14 @@ doctor: .env
 # Compose's animated progress can leave the cursor on a service status line.
 up lan: export COMPOSE_ANSI ?= never
 # Probe both upstreams on the published port after Caddy's healthcheck passes.
-# Retry quietly, then show the final error with recent logs from both the proxy and backend.
+# Retry quietly, then show the final error with recent logs from the proxy, backend and installer.
 up lan: prepare
 	@set -e; \
 	if [ "$@" = lan ]; then \
 		PUBLIC_HOST=$$(sh docker-dev.sh lan-ip); export PUBLIC_HOST; \
 		printf 'Detected LAN IP: %s\n' "$$PUBLIC_HOST"; \
 	fi; \
-	trap 'docker compose logs --tail=20 proxy backend >&2' EXIT; \
+	trap 'docker compose logs --tail=20 proxy backend install >&2' EXIT; \
 	sh docker-dev.sh up --build -d --wait; \
 	address=$$(docker compose port proxy 443); port=$${address##*:}; \
 	suffix=""; if [ "$$port" != 443 ]; then suffix=":$$port"; fi; \

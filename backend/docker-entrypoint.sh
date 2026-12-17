@@ -3,8 +3,6 @@ set -eu
 
 cd /app
 
-sh docker-install-deps.sh
-
 npm run build -w @pointblank/shared
 npm run prisma:generate -w @pointblank/backend
 

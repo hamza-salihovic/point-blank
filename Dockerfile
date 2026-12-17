@@ -27,7 +27,7 @@ RUN set -e; \
 ENV HOME=/home/dev NPM_CONFIG_CACHE=/npm-cache
 USER $HOST_UID:$HOST_GID
 
-# No dependencies in the image: the backend entrypoint installs them into the node_modules
+# No dependencies in the image: the install service installs them into the node_modules
 # volume on the first start, so they exist once instead of in the image and in the volume
 WORKDIR /app
 

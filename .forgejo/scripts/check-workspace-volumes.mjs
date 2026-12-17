@@ -1,14 +1,14 @@
 // Fails when package-lock.json nests packages under a workspace folder that the dev containers
 // don't share through one named volume. npm puts a package into <workspace>/node_modules when
-// its version conflicts with the hoisted one. The backend installs every workspace
-// (docker-install-deps.sh): without a volume there, npm ci writes into the host folder through
+// its version conflicts with the hoisted one. Without a volume there, npm ci in the
+// install service (docker-install-deps.sh) writes into the host folder through
 // the .:/app bind mount, and a service that mounts a different volume finds it empty.
 //
 // Usage: docker compose config --format json | node .forgejo/scripts/check-workspace-volumes.mjs
 import { readFileSync } from "node:fs";
 
 // The service whose entrypoint runs docker-install-deps.sh
-const installer = "backend";
+const installer = "install";
 
 const compose = JSON.parse(readFileSync(0, "utf8"));
 const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));

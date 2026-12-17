@@ -57,12 +57,14 @@ DEV_BACKEND_CHECKSUM=$(printf '%s\n' "$backend_inputs" | LC_ALL=C sort | cksum)
 export DEV_LOCK_CHECKSUM DEV_BACKEND_CHECKSUM
 
 if [ "${1:-}" = test ]; then
-	# compose run --build starts dependencies before it builds the requested image.
-	# The permissions service already needs that image on a clean checkout.
+	# Start only the test prerequisites. Following backend's dependencies would
+	# run the installer against the live apps' node_modules after a lockfile change.
 	docker compose build backend
+	docker compose run --rm --no-deps permissions
+	docker compose up -d --wait db
 	# Disposable volumes keep npm ci away from the live servers and Prisma's
 	# generated files out of Nest's watcher. Keep using the npm download cache.
-	set -- run --rm -v /app/node_modules -v /app/backend/node_modules \
+	set -- run --rm --no-deps -v /app/node_modules -v /app/backend/node_modules \
 		-v /app/backend/src/generated backend sh -ec '
 		npm ci
 		npm run prisma:generate -w @pointblank/backend

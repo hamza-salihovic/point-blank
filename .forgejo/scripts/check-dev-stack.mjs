@@ -45,11 +45,20 @@ case "$1 $2" in
   "info "*) echo "$SECURITY_OPTIONS"; exit 0 ;;
   "compose build") touch built; exit 0 ;;
   "compose up")
+    if [ "$*" = "compose up -d --wait db" ]; then
+      test -f repaired || exit 1
+      touch db-ready
+      exit 0
+    fi
+    # A global timeout would also cut short a slow first npm ci.
+    case " $* " in *" --wait-timeout"*) exit 1 ;; esac
     if [ "$FAIL" = up ]; then exit 1; fi
     test "$COMPOSE_ANSI" = never || { echo "Expected line-by-line Compose output" >&2; exit 1; }
     case " $* " in *" --build "*) ;; *) exit 1 ;; esac ;;
   "compose run")
     test -f built || exit 1
+    if [ "$*" = "compose run --rm --no-deps permissions" ]; then touch repaired; exit 0; fi
+    test -f db-ready || exit 1
     printf '%s\\n' "$@" > test-args ;;
   "compose port") echo "127.0.0.1:$PUBLISHED_PORT"; exit 0 ;;
   "compose exec")
@@ -102,17 +111,36 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
       },
     });
     const services = JSON.parse(readFileSync(join(dir, "config.json"), "utf8")).services;
-    const { backend, frontend, db, proxy, permissions } = services;
+    const { backend, frontend, db, proxy, permissions, install } = services;
     // Docker Engine < 25 and Compose < 2.20.2 reject start_interval
     for (const service of [backend, frontend, db, proxy]) {
       assert.equal(service.healthcheck.start_interval, undefined);
     }
-    assert.equal(backend.depends_on.permissions.condition, "service_completed_successfully");
+    assert.equal(install.depends_on.permissions.condition, "service_completed_successfully");
+    assert.deepEqual(install.command, ["sh", "docker-install-deps.sh"]);
+    // sh as PID 1 ignores SIGTERM, so a stop would wait 10 s for SIGKILL
+    for (const name of ["backend", "frontend", "install"]) {
+      assert.equal(services[name].init, true, name + " needs init: true");
+      assert.equal(services[name].environment.TINI_KILL_PROCESS_GROUP, "1", name + " needs TINI_KILL_PROCESS_GROUP");
+    }
+    const seconds = (value) => Number(value.match(/^(\d+)s$/)[1]);
+    for (const app of [backend, frontend]) {
+      assert.equal(app.depends_on.install.condition, "service_completed_successfully");
+      // Leave time for container startup even if every probe takes its full timeout.
+      const { start_period, retries, interval, timeout } = app.healthcheck;
+      assert.ok(seconds(start_period) + retries * (seconds(interval) + seconds(timeout)) <= 150);
+    }
     assert.equal(permissions.user, "0:0");
     // The ownership fix must cover every named volume the backend writes to, and never reach
     // source files, certificates or Postgres. Its loop walks /volumes/*, one folder per volume.
     const named = (s) => s.volumes.filter((v) => v.type === "volume").map((v) => v.source).sort();
     assert.deepEqual(named(permissions), named(backend));
+    for (const app of [backend, frontend]) {
+      for (const mount of app.volumes.filter((v) => v.target.endsWith("/node_modules") || v.target === "/npm-cache")) {
+        assert.ok(install.volumes.some((v) => v.target === mount.target && v.source === mount.source),
+          "Installer must share " + mount.target);
+      }
+    }
     assert.ok(permissions.volumes.every((v) => v.type === "volume" && v.target === "/volumes/" + v.source));
     assert.equal(backend.build.args.HOST_UID, rootless ? "0" : "4242");
     assert.equal(backend.build.args.HOST_GID, rootless ? "0" : "4243");
@@ -135,7 +163,7 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
   const before = check("up", { rootless: true });
   writeFileSync(join(dir, "package-lock.json"), "{}\n");
   const after = check("up", { rootless: true });
-  for (const name of ["backend", "frontend"]) {
+  for (const name of ["backend", "frontend", "install"]) {
     assert.notDeepEqual(before[name].labels, after[name].labels, name + " must restart after a lockfile change");
   }
 
@@ -199,7 +227,7 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
       cwd: dir, encoding: "utf8", env: { ...env, FAIL, PUBLISHED_PORT: "9443" },
     });
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /^compose logs --tail=20 proxy backend$/m);
+    assert.match(result.stderr, /^compose logs --tail=20 proxy backend install$/m);
     assert.doesNotMatch(result.stdout, /Ready at/);
   }
   const { backend } = check("test", { rootless: true });
@@ -208,6 +236,7 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
   const args = readFileSync(join(dir, "test-args"), "utf8").split("\n");
   const options = args.slice(2, args.indexOf("backend"));
   assert.ok(options.includes("--rm"));
+  assert.ok(options.includes("--no-deps"));
   const privateVolumes = options.filter((_, i) => options[i - 1] === "-v");
   for (const { target } of backend.volumes.filter((v) => v.target.endsWith("/node_modules"))) {
     assert.ok(privateVolumes.includes(target), `Tests need their own ${target}`);
