@@ -59,7 +59,7 @@ On a fresh checkout, Make copies the development settings from `.env.example` an
 
 The `Makefile` wraps the common commands. `make up` (or just `make`) starts the stack in the background and waits for the site and API to respond. `make down` stops it. `make test` runs the frontend, backend and end-to-end tests. `make clean` removes the packages and build output but keeps the database, uploaded avatars and npm's download cache, and `make re` runs `clean` and then `up`. `make fclean` also deletes the database, avatars, certificates, and images.
 
-After pulling changes, run `make up`. A changed `package-lock.json` restarts both app containers so the backend can reinstall dependencies before the frontend uses them. A change to `shared/` or `backend/prisma/` restarts only the backend, which rebuilds shared, regenerates the Prisma client and applies new migrations. The first install needs the network. Later installs reuse npm's download cache. `make test` installs into its own temporary volumes, so it never touches the packages or the Prisma client of a running stack.
+After pulling changes, run `make up`. When `package-lock.json` changes, the `install` service reinstalls dependencies before both app containers restart. App health checks begin after installation finishes. A change to `shared/` or `backend/prisma/` restarts only the backend, which rebuilds shared, regenerates the Prisma client and applies new migrations. The first install needs the network. Later installs reuse npm's download cache. `make test` installs into its own temporary volumes, so it never touches the packages or the Prisma client of a running stack.
 
 `make up` and `make test` detect the active Docker daemon on each run so generated files belong to your host account. They ignore old `HOST_UID` and `HOST_GID` entries in `.env`. Plain `docker compose up` skips detection. For an attached start after setup, use `sh docker-dev.sh up --build`.
 
@@ -68,8 +68,8 @@ The local Make commands skip BuildKit's default provenance metadata so repeated 
 ### Troubleshooting on a workstation
 
 * Run `make doctor` to check the Docker and Compose versions, daemon mode, container UID and GID, and service status. It also validates the Compose configuration.
-* A `permissions` container with `Exited (0)` is expected. It checks ownership of the two dependency volumes, the npm cache and the avatars before startup. It has no access to your checkout or database.
-* If the image build fails, look at the first error in `make up`. There may be no service logs yet. Once containers start, use `docker compose logs --tail=80 backend frontend`.
+* Both `permissions` and `install` should show `Exited (0)` after startup. The `permissions` service checks ownership of the two dependency volumes, the npm cache and the avatars before startup. It has no access to your checkout or database.
+* If the image build fails, look at the first error in `make up`. There may be no service logs yet. Once containers start, use `docker compose logs --tail=80 install backend frontend`.
 * If a port is busy, set a different one in `.env` and rerun `make up`. On a school PC choose ports above 1023.
 
 More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Local-Development-Setup).
