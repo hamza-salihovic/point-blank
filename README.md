@@ -106,6 +106,61 @@ docker compose exec backend npx -w @pointblank/backend vitest run --config vites
 
 The same `npm test` / `npm run test:e2e` work on the host (on Node 22, 22.22.3+ is recommended) once `.env` points `DATABASE_URL` at a reachable Postgres. The avatar tests in `test:e2e` also need Pillow for the `python3` on your `PATH`. Install `python3-pil` on Debian or Ubuntu, or install `pillow` in an active virtual environment. `pip install --user` won't work because the backend runs Python in isolated mode. CI runs both in *CI - Lint & Typecheck*.
 
+### Public API demo (#99)
+
+Open `/api/public/docs` on the site for Swagger UI, or fetch `/api/public/docs-json` for OpenAPI. Use **Authorize** with the raw key. Only the five v1 operations take `X-API-Key`. A login cookie is required to issue or revoke a key and to fetch uploaded avatars.
+
+Each account has one key. Issuing another replaces it immediately. Save the secret when it is returned because the server only stores its SHA-256 digest. Logging out leaves the key active. The five operations share 60 requests per minute per account, including after rotation. On `429`, wait the number of seconds in `Retry-After`. The single backend process keeps these counters in memory and resets them on restart.
+
+Run this Bash example with curl 7.82+, OpenSSL and jq. Set `BASE` to the URL printed by `make up`. Use `-k` only for the local development certificate. The demo creates two accounts, revokes both keys and removes its temporary cookies.
+
+```bash
+(
+set -euo pipefail
+BASE=https://localhost
+API="$BASE/api"
+V1="$API/public/v1"
+KEYS="$API/users/me/api-keys"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+
+# Use fresh usernames and a throwaway password for each run.
+suffix=$(date +%s)
+password=$(openssl rand -hex 16)
+account() {
+  jq -nc --arg name "$1$suffix" --arg password "$password" \
+    '{username:$name, email:($name+"@example.com"), password:$password}'
+}
+alice=$(account alice)
+bob=$(account bob)
+A=$(curl -kfsS "$API/auth/register" --json "$alice" | jq -er .id)
+B=$(curl -kfsS "$API/auth/register" --json "$bob" | jq -er .id)
+
+# Log in (200), then use each HttpOnly cookie to issue a key (201).
+curl -k -c cookies.txt -fsS "$API/auth/login" --json "$(jq 'del(.username)' <<<"$alice")"
+curl -k -c bob.txt -fsS "$API/auth/login" --json "$(jq 'del(.username)' <<<"$bob")"
+KEY=$(curl -kfsS -b cookies.txt -X POST "$KEYS" | jq -er .key)
+BOB_KEY=$(curl -kfsS -b bob.txt -X POST "$KEYS" | jq -er .key)
+
+# Look up Bob (200), send a request (201), and accept it from Bob's side (201).
+curl -kfsS -H "X-API-Key: $KEY" "$V1/users/$B" | jq
+curl -kfsS -w '%{http_code}\n' -H "X-API-Key: $KEY" -X POST "$V1/friends/$B"
+curl -kfsS -w '%{http_code}\n' -H "X-API-Key: $BOB_KEY" -X POST "$V1/friends/$A"
+curl -kfsS -H "X-API-Key: $KEY" "$V1/friends" | jq '.friends'  # 200, includes Bob
+
+# Rename Alice (200) and remove the friendship (204).
+curl -kfsS -H "X-API-Key: $KEY" -X PUT "$V1/users/me" \
+  --json "$(jq -nc --arg u "new$suffix" '{username:$u}')" | jq
+curl -kfsS -w '%{http_code}\n' -H "X-API-Key: $KEY" -X DELETE "$V1/friends/$B"
+
+# Revoke both keys (204). A revoked key gets 401.
+curl -kfsS -w '%{http_code}\n' -b cookies.txt -X DELETE "$KEYS"
+curl -kfsS -w '%{http_code}\n' -b bob.txt -X DELETE "$KEYS"
+curl -ksS -o /dev/null -w '%{http_code}\n' -H "X-API-Key: $KEY" "$V1/friends"
+)
+```
+
 ### Directory Structure
 
 ```text
@@ -171,6 +226,7 @@ ft_transcendence/
 The schema lives in `backend/prisma/schema.prisma`. On startup the backend applies pending migrations and seeds five demo accounts. Each has a permanent `seedLogin` so restarting applies `SEED_USER_PASSWORD` to the same account even after a profile edit. If you change a demo account's email, use the new address to log in.
 
 * `User` stores the player's ID, email, username, password hash, optional avatar URL and, for demo accounts, `seedLogin`.
+* `ApiKey` stores the current digest, issue time and optional revocation time for one account. Deleting the account removes the row.
 * `Friendship`: requester, addressee, status (`PENDING`, `ACCEPTED`, `BLOCKED`)
 * `Match`: player1, optional player2, status, optional winner
 * `ChatMessage`: sender, recipient, content, timestamp; kept 30 days, at most 200 per conversation
@@ -190,6 +246,7 @@ The schema lives in `backend/prisma/schema.prisma`. On startup the backend appli
 | Multiplayer & WebSockets | 🚧 In progress | hasaliho | Lobby rooms, match start when a room fills, forfeit and room close on leave (#19); `game:shoot` through a match to the end (#56); each turn has a 45 s clock, and each player 30 s of away time per match across all drops (#25, #78). Players are their session's user, with one seat per user across tabs (#41). Next: the real engine (#18), matchmaking (#24). |
 | AI Opponent | ⏳ Planned | Not assigned | Single-player AI opponent logic. |
 | Chat & Friends System | 🚧 In progress | hasaliho (chat), kmautner (friends) | Direct messaging backend done (#33); friend list (#22) in review; online status planned. |
+| Public API | ✅ Done | vpoka | Five key-authenticated operations, rate limiting and [Swagger demo](#public-api-demo-99) (#99). |
 | Privacy Policy & ToS | ✅ Done | johuber | Mandatory accessible legal pages. |
 
 ---
@@ -204,13 +261,14 @@ The schema lives in `backend/prisma/schema.prisma`. On startup the backend appli
 | **Web** | Real-time features (WebSockets) | Major | 2 | 🚧 In progress | `[TODO]` | Socket.io gateway with lobby rooms, match start and forfeit; payloads validated with shared Zod contracts in both directions (#19). Sockets authenticate with the session cookie (#41). |
 | **Web** | User interaction (Chat, Profiles, Friends) | Major | 2 | ⏳ Planned | `[TODO]` | Direct chat, profiles, friend list |
 | **Web** | Use an ORM for the database | Minor | 1 | 🚧 Scaffolded | `[TODO]` | Prisma 7, PostgreSQL, migration, and seed. |
+| **Web** | Public API | Major | 2 | ✅ Done | hasaliho | Five operations behind a hashed API key, a shared limit per account and Swagger docs ([demo](#public-api-demo-99), #99). |
 | **Gaming** | Complete web-based game | Major | 2 | ⏳ Planned | `[TODO]` | *Point Blank* 1v1 tabletop game |
 | **Gaming** | Remote players | Major | 2 | ⏳ Planned | `[TODO]` | Live 1v1 across separate computers + reconnect |
 | **Gaming** | Advanced 3D graphics | Major | 2 | ⏳ Planned | `[TODO]` | Three.js + PS1 dithering shaders |
 | **AI** | AI Opponent for games | Major | 2 | ⏳ Planned | `[TODO]` | Single-player probability AI |
 | **User Mgmt** | Standard user management | Major | 2 | ⏳ Planned | `[TODO]` | Profile updates, avatars, online status |
 | **User Mgmt** | Game statistics & match history | Minor | 1 | ⏳ Planned | `[TODO]` | Wins/losses, match logs, leaderboard |
-| **TOTAL** | **Target Points** |  | **18 pts** | *(14 Req + 4 Bonus)* |  |  |
+| **TOTAL** | **Target Points** |  | **20 pts** | *(14 Req + 5 Bonus, 1 spare)* |  |  |
 
 ---
 

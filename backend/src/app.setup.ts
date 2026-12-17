@@ -1,10 +1,12 @@
 import { isIPv6 } from "node:net";
 import type { INestApplication } from "@nestjs/common";
 import cookieParser from "cookie-parser";
+import { setupPublicApiDocs } from "./public-api/public-api.docs";
 
 // Shared by main.ts and the e2e tests, so the tests run the app exactly as it is served
 export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix("api");
+  setupPublicApiDocs(app);
   app.use(cookieParser());
   const host = process.env.PUBLIC_HOST?.toLowerCase() || "localhost";
   const port = process.env.HTTPS_PORT || "443";

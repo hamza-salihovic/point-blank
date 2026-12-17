@@ -1,6 +1,6 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { ConflictException, HttpException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { UserId } from "@pointblank/shared";
+import { FriendData, PublicUser, UserId, userIdSchema } from "@pointblank/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { FriendshipStatus } from "../generated/prisma/enums";
 
@@ -27,6 +27,84 @@ export class FriendsService {
 	private readonly changeListeners = new Set<FriendshipChangeListener>();
 
 	constructor(private readonly prismaService: PrismaService) {}
+
+	async list(me: UserId): Promise<FriendData> {
+		const friendData: FriendData = {
+			friends: [],
+			incoming: [],
+			outgoing: [],
+			blocked: []
+		};
+
+		//only the public fields: a whole User row also holds the email and password hash
+		const publicUser = {select: {id: true, username: true, avatarUrl: true}};
+		const query = await this.prismaService.friendship.findMany({
+			include: {requester: publicUser, target: publicUser},
+			where: {OR: [{requesterId: me}, {targetId: me}]}
+		});
+
+		//a block in either direction hides any other relationship with that user
+		const blockedPeers = new Set<UserId>();
+		for (const entry of query) {
+			if (entry.status === FriendshipStatus.BLOCKED) {
+				blockedPeers.add(peerOf(entry, me));
+			}
+		}
+
+		for (const entry of query) {
+			if (entry.status !== FriendshipStatus.BLOCKED && blockedPeers.has(peerOf(entry, me))) {
+				continue;
+			}
+
+			const userIsTarget = entry.targetId === me;
+			const user: PublicUser = userIsTarget ? entry.requester : entry.target;
+
+			//sort user into categories
+			switch (entry.status) {
+				case FriendshipStatus.ACCEPTED: {
+					friendData.friends.push(user);
+					break;
+				}
+				case FriendshipStatus.PENDING: {
+					if (userIsTarget) {
+						friendData.incoming.push(user);
+					}
+					else {
+						friendData.outgoing.push(user);
+					}
+					break;
+				}
+				case FriendshipStatus.BLOCKED: {
+					if (!userIsTarget) {
+						friendData.blocked.push(user);
+					}
+					break;
+				}
+			}
+		}
+
+		return (friendData);
+	}
+
+	//the user an :id in the URL points to: 400 if it's malformed or my own, 404 if nobody has it
+	async resolveTarget(id: string, me: UserId, selfMessage: string): Promise<UserId> {
+		const parsed = userIdSchema.safeParse(id);
+		if (!parsed.success) {
+			throw new HttpException("Malformatted user ID", 400);
+		}
+		if (parsed.data === me) {
+			throw new HttpException(selfMessage, 400);
+		}
+
+		const user = await this.prismaService.user.findUnique({
+			select: {id: true},
+			where: {id: parsed.data}
+		});
+		if (user === null) {
+			throw new HttpException("No such user \"" + parsed.data + "\"", 404);
+		}
+		return (user.id);
+	}
 
 	async isBlockedBetween(user: UserId, target: UserId): Promise<boolean> {
 		if (user === target) {

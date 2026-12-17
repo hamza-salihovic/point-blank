@@ -37,6 +37,7 @@ model User {
 	created			DateTime	@default(now())
 	updated			DateTime	@updatedAt @default(now())
 	lastOnline		DateTime?
+	apiKey			ApiKey?
 
 	matchPlayer1		Match[]			@relation("matchPlayer1")
 	matchPlayer2		Match[]			@relation("matchPlayer2")
@@ -46,6 +47,14 @@ model User {
 	messagesSent		ChatMessage[]	@relation("ChatSender")
 	messagesreceived	ChatMessage[]	@relation("ChatRecipient")
 	stats				Stats?			@relation("stats")
+}
+
+model ApiKey {
+	userId		String		@id
+	keyHash		String		@unique
+	createdAt	DateTime	@default(now())
+	revokedAt	DateTime?
+	user		User		@relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // ---------- Matches ----------
