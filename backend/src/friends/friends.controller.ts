@@ -1,14 +1,18 @@
-import { Controller, Get, Post, Delete, Param, Req, UseGuards, HttpException } from "@nestjs/common";
-import { FriendData, userIdSchema, UserId, PublicUser, publicUserSchema } from "@pointblank/shared"
+import { Controller, Get, Post, Delete, Param, Req, UseGuards, HttpCode, HttpException } from "@nestjs/common";
+import { FriendData, userIdSchema, UserId, PublicUser } from "@pointblank/shared"
 import { PrismaService } from "../prisma/prisma.service";
 import { AuthedRequest, JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { FriendshipStatus } from "../generated/prisma/enums";
+import { FriendsService, peerOf } from "./friends.service";
 
 @Controller("friends")
 @UseGuards(JwtAuthGuard)
 export class FriendsController {
 
-	constructor(private readonly prismaService: PrismaService) {}
+	constructor(
+		private readonly prismaService: PrismaService,
+		private readonly friendsService: FriendsService,
+	) {}
 
 	@Get()
 	async getAllFriends(@Req() req: AuthedRequest): Promise<FriendData> {
@@ -21,31 +25,28 @@ export class FriendsController {
 
 		const me = req.userId; //get userId from auth cookie
 
+		//only the public fields: a whole User row also holds the email and password hash
+		const publicUser = {select: {id: true, username: true, avatarUrl: true}};
 		const query = await this.prismaService.friendship.findMany({
-			include: {requester: true, target: true},
+			include: {requester: publicUser, target: publicUser},
 			where: {OR: [{requesterId: me}, {targetId: me}]}
 		});
 
-		let userIsTarget: boolean;
+		//a block in either direction hides any other relationship with that user
+		const blockedPeers = new Set<UserId>();
 		for (const entry of query) {
-			//gather user data
-			let user: PublicUser;
-			if (entry.requester.id === me) {
-				userIsTarget = false;
-				user = publicUserSchema.parse({
-					id: entry.target.id,
-					username: entry.target.username,
-					avatarUrl: entry.target.avatarUrl
-				});
+			if (entry.status === FriendshipStatus.BLOCKED) {
+				blockedPeers.add(peerOf(entry, me));
 			}
-			else {
-				userIsTarget = true;
-				user = publicUserSchema.parse({
-					id: entry.requester.id,
-					username: entry.requester.username,
-					avatarUrl: entry.requester.avatarUrl
-				});
+		}
+
+		for (const entry of query) {
+			if (entry.status !== FriendshipStatus.BLOCKED && blockedPeers.has(peerOf(entry, me))) {
+				continue;
 			}
+
+			const userIsTarget = entry.targetId === me;
+			const user: PublicUser = userIsTarget ? entry.requester : entry.target;
 
 			//sort user into categories
 			switch (entry.status) {
@@ -63,7 +64,7 @@ export class FriendsController {
 					break;
 				}
 				case FriendshipStatus.BLOCKED: {
-					if (userIsTarget === false) {
+					if (!userIsTarget) {
 						friendData.blocked.push(user);
 					}
 					break;
@@ -72,265 +73,56 @@ export class FriendsController {
 		}
 
 		return (friendData);
-	};
+	}
 
 	@Post(":id")
 	async sendFriendRequest( @Param("id") id: string, @Req() req: AuthedRequest ): Promise<void> {
-		const me: UserId = req.userId;
-
-		//verify target user id
-		let userId: UserId;
-		try {
-			userId = userIdSchema.parse(id);
-		} catch {
-			throw new HttpException("Malformatted user ID", 400);
-		}
-
-		//refuse friendships to self
-		if (userId === me) {
-			throw new HttpException("Cannot be friends with yourself", 400);
-		}
-
-		//check if user exists
-		const userQuery = await this.prismaService.user.findUnique({
-			select: {id: true},
-			where: {id: userId}
-		});
-
-		if (userQuery == null) {
-			throw new HttpException("No such user \"" + userId + "\"", 404);
-		}
-
-		//check if friendship already present
-		const friendshipQuery = await this.prismaService.friendship.findMany({
-			select: {requesterId: true, targetId: true, status: true},
-			where: {OR: [{requesterId: userId, targetId: me}, {requesterId: me, targetId: userId}]}
-		});
-
-		for (const entry of friendshipQuery) {
-			//refuse if one ofthe users blocked the other
-			if (entry.status === FriendshipStatus.BLOCKED) {
-				throw new HttpException("User is in a blocking relationship.", 404);
-			}
-			if (entry.status === FriendshipStatus.PENDING) {
-				//if a request in the same direction is already present: refuse.
-				if (entry.requesterId === me) {
-					throw new HttpException("Pending request already present", 409);
-				}
-				//If a request in the opposite direction is already present: accept it.
-				const acceptQuery = await this.prismaService.friendship.update({
-					select: {requesterId: true, targetId: true, status: true},
-					where: {requesterId_targetId: {requesterId: userId, targetId: me}},
-					data: {
-						status: FriendshipStatus.ACCEPTED
-					}
-				});
-				if (acceptQuery === null || !(acceptQuery.status === FriendshipStatus.ACCEPTED)) {
-					throw new HttpException("Error accepting friendship", 500);
-				}
-				return;
-			}
-			throw new HttpException("Already friends with user", 409);
-		}
-
-		//create new pending friendship
-		const createQuery = await this.prismaService.friendship.create({
-			data: {
-				requesterId: me,
-				targetId: userId,
-			}
-		});
-		if (createQuery == null) {
-			throw new HttpException("Error creating friendship request", 500);
-		}
+		const target = await this.resolveTarget(id, req.userId, "Cannot be friends with yourself");
+		await this.friendsService.sendRequest(req.userId, target);
 	}
 
 	@Post(":id/accept")
 	async acceptFriendRequest( @Param("id") id: string, @Req() req: AuthedRequest ): Promise<void> {
-		const me: UserId = req.userId;
-
-		//verify target user id
-		let userId: UserId;
-		try {
-			userId = userIdSchema.parse(id);
-		} catch {
-			throw new HttpException("Malformatted user ID", 400);
-		}
-
-		//refuse friendships to self
-		if (userId === me) {
-			throw new HttpException("Cannot be friends with yourself", 400);
-		}
-
-		//check if user exists
-		const userQuery = await this.prismaService.user.findUnique({
-			select: {id: true},
-			where: {id: userId}
-		});
-
-		if (userQuery == null) {
-			throw new HttpException("No such user \"" + userId + "\"", 404);
-		}
-
-		//check if friendship exists
-		const friendshipQuery = await this.prismaService.friendship.findUnique({
-			select: {requesterId: true, targetId: true, status: true},
-			where: {requesterId_targetId: {requesterId: userId, targetId: me}, status: FriendshipStatus.PENDING}
-		});
-
-		if (friendshipQuery === null) {
-			throw new HttpException("No pending friend request between you and \"" + userId + "\"", 404);
-		}
-		
-		//accept pending friendship
-		const acceptQuery = await this.prismaService.friendship.update({
-			select: {requesterId: true, targetId: true, status: true},
-			where: {requesterId_targetId: {requesterId: userId, targetId: me}},
-			data: {
-				status: FriendshipStatus.ACCEPTED
-			}
-		});
-		if (acceptQuery === null || !(acceptQuery.status === FriendshipStatus.ACCEPTED)) {
-			throw new HttpException("Error accepting friendship", 500);
-		}
+		const requester = await this.resolveTarget(id, req.userId, "Cannot be friends with yourself");
+		await this.friendsService.acceptRequest(req.userId, requester);
 	}
 
 	@Delete(":id")
-	async removeFriend( @Param("id") id: string, @Req() req: AuthedRequest): Promise<void> {
-		const me: UserId = req.userId;
-
-		//verify target user id
-		let userId: UserId;
-		try {
-			userId = userIdSchema.parse(id);
-		} catch {
-			throw new HttpException("Malformatted user ID", 400);
-		}
-
-		//refuse friendships to self
-		if (userId === me) {
-			throw new HttpException("Cannot unfriend yourself", 400);
-		}
-
-		//check if user exists
-		const userQuery = await this.prismaService.user.findUnique({
-			select: {id: true},
-			where: {id: userId}
-		});
-		
-		if (userQuery == null) {
-			throw new HttpException("No such user \"" + userId + "\"", 404);
-		}
-
-		//check if a relationship exists
-		const checkQuery = await this.prismaService.friendship.findMany({
-			where: {OR: [{requesterId: me, targetId: userId}, {requesterId: userId, targetId: me}], NOT: {status: FriendshipStatus.BLOCKED}}
-		});
-
-		if (checkQuery.length < 1) {
-			throw new HttpException("User is not a friend", 404);
-		}
-
-		//delete friendships that aren't blocking relationships
-		const deleteQuery = await this.prismaService.friendship.deleteMany({
-			where: {OR: [{requesterId: me, targetId: userId}, {requesterId: userId, targetId: me}], NOT: {status: FriendshipStatus.BLOCKED}}
-		});
-		if (deleteQuery === null) {
-			throw new HttpException("Error removing friendship(s)", 500)
-		}
+	async removeFriend( @Param("id") id: string, @Req() req: AuthedRequest ): Promise<void> {
+		const target = await this.resolveTarget(id, req.userId, "Cannot unfriend yourself");
+		await this.friendsService.removeFriend(req.userId, target);
 	}
 
 	@Post(":id/block")
 	async blockUser( @Param("id") id: string, @Req() req: AuthedRequest ): Promise<void> {
-		const me: UserId = req.userId;
-
-		//verify target user id
-		let userId: UserId;
-		try {
-			userId = userIdSchema.parse(id);
-		} catch {
-			throw new HttpException("Malformatted user ID", 400);
-		}
-
-		//refuse friendships to self
-		if (userId === me) {
-			throw new HttpException("Cannot block yourself", 400);
-		}
-
-		//check if user exists
-		const userQuery = await this.prismaService.user.findUnique({
-			select: {id: true},
-			where: {id: userId}
-		});
-
-		if (userQuery === null) {
-			throw new HttpException("No such user \"" + userId + "\"", 404);
-		}
-
-		//check if blocking relationship already exists
-		const friendshipQuery = await this.prismaService.friendship.findUnique({
-			where: {requesterId_targetId: {requesterId: me, targetId: userId}, status: FriendshipStatus.BLOCKED}
-		});
-		if (friendshipQuery != null) {
-			throw new HttpException("User is already blocked", 409);
-		}
-
-		//create blocking relationship with user
-		const blockQuery = await this.prismaService.friendship.upsert({
-			where: {requesterId_targetId: {requesterId: me, targetId: userId}},
-			update: {status: FriendshipStatus.BLOCKED},
-			create:{
-				requesterId: me,
-				targetId: userId,
-				status: FriendshipStatus.BLOCKED
-			}
-		});
-		if (blockQuery === null) {
-			throw new HttpException("Error blocking user", 500);
-		}
-
-		//remove possible dangling friendship
-		try {
-			await this.prismaService.friendship.delete({
-				where: {requesterId_targetId: {requesterId: userId, targetId: me}, status: {not: FriendshipStatus.BLOCKED}},
-			})
-		}
-		catch (e) {
-			void e;
-		}
+		const target = await this.resolveTarget(id, req.userId, "Cannot block yourself");
+		await this.friendsService.blockUser(req.userId, target);
 	}
 
 	@Delete(":id/block")
+	@HttpCode(204)
 	async unblockUser( @Param("id") id: string, @Req() req: AuthedRequest ): Promise<void> {
-		const me: UserId = req.userId;
+		const target = await this.resolveTarget(id, req.userId, "Cannot unblock yourself");
+		await this.friendsService.unblockUser(req.userId, target);
+	}
 
-		//verify target user id
-		let userId: UserId;
-		try {
-			userId = userIdSchema.parse(id);
-		} catch {
+	//the user an :id in the URL points to: 400 if it's malformed or my own, 404 if nobody has it
+	private async resolveTarget(id: string, me: UserId, selfMessage: string): Promise<UserId> {
+		const parsed = userIdSchema.safeParse(id);
+		if (!parsed.success) {
 			throw new HttpException("Malformatted user ID", 400);
 		}
-
-		//refuse friendships to self
-		if (userId === me) {
-			throw new HttpException("Cannot unblock yourself", 400);
+		if (parsed.data === me) {
+			throw new HttpException(selfMessage, 400);
 		}
 
-		//check if a blocking relationship exists
-		const checkQuery = await this.prismaService.friendship.findUnique({
-			where: {requesterId_targetId: {requesterId: me, targetId: userId}, status: FriendshipStatus.BLOCKED}
+		const user = await this.prismaService.user.findUnique({
+			select: {id: true},
+			where: {id: parsed.data}
 		});
-		if (checkQuery === null) {
-			throw new HttpException("User is not blocked", 204);
+		if (user === null) {
+			throw new HttpException("No such user \"" + parsed.data + "\"", 404);
 		}
-
-		//unblock the user
-		const unblockQuery = await this.prismaService.friendship.delete({
-			where: {requesterId_targetId: {requesterId: me, targetId: userId}, status: FriendshipStatus.BLOCKED}
-		});
-		if (unblockQuery === null) {
-			throw new HttpException("Error unblocking user", 500);
-		}
+		return (user.id);
 	}
 }
