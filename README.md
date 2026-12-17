@@ -46,7 +46,7 @@ cd ft_transcendence
 make up
 ```
 
-Open the URL printed by `make up`. Caddy serves a local certificate, so Chrome warns on the first visit. The health check is at `/api/health` and the five seeded users are listed at `/api/dev/users`.
+Open the URL printed by `make up`. Caddy serves a local certificate, so Chrome warns on the first visit. The health check is at `/api/health`, use it to check if the backend is running properly.
 
 | Active Docker daemon | Container user | HTTP port | Default site |
 | --- | --- | --- | --- |
