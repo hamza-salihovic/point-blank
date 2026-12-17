@@ -3,6 +3,7 @@ import { CHAT_RATE_LIMIT } from "@pointblank/shared";
 import { AuthModule } from "../auth/auth.module";
 import { SocketAuthModule } from "../auth/socket-auth.module";
 import { FriendsModule } from "../friends/friends.module";
+import { PresenceStateModule } from "../presence/presence-state.module";
 import { PrismaModule } from "../prisma/prisma.module";
 import {
   CHAT_CLEANUP_INTERVAL_MS,
@@ -16,7 +17,7 @@ import { ChatService } from "./chat.service";
 
 @Module({
   // AuthModule for JwtAuthGuard on the history endpoints, FriendsModule for the block check
-  imports: [PrismaModule, AuthModule, SocketAuthModule, FriendsModule],
+  imports: [PrismaModule, AuthModule, SocketAuthModule, FriendsModule, PresenceStateModule],
   controllers: [ChatController],
   providers: [
     ChatService,

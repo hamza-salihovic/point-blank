@@ -1,5 +1,5 @@
 import { FriendsPanel } from "./FriendsPanel";
-import type { PublicUser } from "@pointblank/shared";
+import type { ChatPartner } from "../../chat/ChatState";
 import { useState } from "react";
 import { ChatThread } from "./ChatThread";
 
@@ -10,7 +10,7 @@ type SocialDrawerProps =
 
 export function SocialDrawer({ onClose }: SocialDrawerProps)
 {
-    const [chatPartner, setChatPartner] = useState<PublicUser | null>(null);
+    const [chatPartner, setChatPartner] = useState<ChatPartner | null>(null);
 
     return (
         <aside aria-label="Friends and chat" className="fixed inset-0 z-20 flex flex-col bg-surface text-ink sm:static sm:z-auto sm:w-80 sm:border-l sm:border-line">

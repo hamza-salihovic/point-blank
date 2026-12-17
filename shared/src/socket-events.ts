@@ -6,6 +6,7 @@ import {
   playerIdSchema,
   shotTargetSchema,
 } from "./game-state.js";
+import { userPresenceSchema } from "./presence.js";
 
 export const roomIdSchema = z
   .string()
@@ -164,6 +165,7 @@ export const serverEvents = {
   "game:player_reconnected": gamePlayerReconnectedSchema,
   "chat:message": chatMessageSchema,
   "chat:error": chatErrorSchema,
+  "presence:update": userPresenceSchema,
 } as const;
 
 export const clientEventNames = Object.keys(clientEvents);

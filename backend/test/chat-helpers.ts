@@ -1,50 +1,14 @@
 import type { INestApplication } from "@nestjs/common";
-import { JwtService } from "@nestjs/jwt";
 import type { ChatErrorCode, ChatErrorPayload, ChatMessagePayload } from "@pointblank/shared";
-import request from "supertest";
 import { expect } from "vitest";
-import { AUTH_COOKIE } from "../src/auth/auth-cookie";
-import { FriendshipStatus } from "../src/generated/prisma/enums";
-import { PrismaService } from "../src/prisma/prisma.service";
-import { TestPlayer } from "./socket-client";
+import { e2eHarness, type User } from "./e2e-helpers";
+import type { TestPlayer } from "./socket-client";
 
-export type User = { id: string; username: string; cookie: string };
+export type { User } from "./e2e-helpers";
 
-// Helpers for the chat e2e files. `context` is read on every call, because the app and
-// its url only exist once the file's beforeAll has run.
+// Chat-specific e2e harness extending the shared user/socket/HTTP helpers.
 export function chatHarness(context: () => { app: INestApplication; url: string }) {
-  // Signs like the app does (JWT_SECRET comes from vitest.config.e2e.mts)
-  const jwt = new JwtService({ secret: process.env.JWT_SECRET });
-  const sockets: TestPlayer[] = [];
-  const prisma = () => context().app.get(PrismaService);
-
-  // A user in the database with a session cookie ("name=value"), without going through
-  // register: these tests are about chat, not about auth
-  async function user(username: string): Promise<User> {
-    const { id } = await prisma().user.create({
-      data: { username, email: `${username}@example.com`, passwordHash: "not a real hash" },
-    });
-    const token = await jwt.signAsync({ sub: id });
-    return { id, username, cookie: `${AUTH_COOKIE}=${token}` };
-  }
-
-  // One more tab of that user
-  async function tab(owner: User): Promise<TestPlayer> {
-    const socket = await TestPlayer.connect(context().url, owner.cookie);
-    sockets.push(socket);
-    return socket;
-  }
-
-  // For afterEach
-  function disconnectAll(): void {
-    for (const socket of sockets.splice(0)) {
-      socket.disconnect();
-    }
-  }
-
-  function http() {
-    return request(context().app.getHttpServer());
-  }
+  const base = e2eHarness(context);
 
   // Sends over the socket and resolves with the sender's own copy of the delivered message.
   // Waits for that copy specifically: in a conversation going both ways, the next
@@ -78,11 +42,5 @@ export function chatHarness(context: () => { app: INestApplication; url: string 
     expect(typeof error.message, "chat:error message").toBe("string");
   }
 
-  async function block(requester: User, target: User): Promise<void> {
-    await prisma().friendship.create({
-      data: { requesterId: requester.id, targetId: target.id, status: FriendshipStatus.BLOCKED },
-    });
-  }
-
-  return { user, tab, disconnectAll, http, send, refused, block };
+  return { ...base, send, refused };
 }

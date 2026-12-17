@@ -1,9 +1,12 @@
 import { CHAT_HISTORY_PAGE_SIZE, parseGameInvite, type ChatMessagePayload, type PublicUser } from "@pointblank/shared";
 
+// Without presence: someone who only shows up through a message has no loaded status
+export type ChatPartner = Omit<PublicUser, "presence">;
+
 export type ChatInvite =
 {
     roomId: string;
-    partner: PublicUser;
+    partner: ChatPartner;
     status: "creating" | "sending" | "failed";
     error: string | null;
 };
@@ -43,7 +46,7 @@ export type ChatAction =
     | { type: "message_received"; message: ChatMessagePayload; myId: string }
     | { type: "error"; message: string }
     | { type: "reset" }
-    | { type: "invite_requested"; roomId: string; partner: PublicUser }
+    | { type: "invite_requested"; roomId: string; partner: ChatPartner }
     | { type: "invite_sending"; roomId: string }
     | { type: "invite_cleared" }
     // The newest page again after a reconnect, newest first: the server doesn't resend what was missed

@@ -13,3 +13,9 @@ export function setSocketUserId(client: Socket, userId: string): void {
 export function getSocketUserId(client: Socket): string {
   return (client.data as SocketUserData).userId;
 }
+
+// Every socket of a user joins this Socket.IO room, so user-targeted events (chat, presence)
+// reach all of that user's open tabs.
+export function userChannel(userId: string): string {
+  return `user:${userId}`;
+}

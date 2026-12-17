@@ -122,6 +122,7 @@ export {
 	avatarUrlSchema,
 	minimalUserSchema,
 	publicUserSchema,
+	avatarUserSchema,
 	updateProfileSchema,
 	achievementRequirementOperatorSchema,
 	matchEntrySchema,
@@ -136,6 +137,7 @@ export type {
 	AvatarUrl,
 	MinimalUser,
 	PublicUser,
+	AvatarUser,
 	UpdateProfilePayload,
 	UrlQuery,
 	AchievementRequirementOperator,
@@ -185,6 +187,18 @@ export {
   parseGameInvite,
 } from "./chat.js";
 export type { ChatConversation, ChatHistoryQuery } from "./chat.js";
+
+export {
+  PRESENCE_STATUSES,
+  presenceSnapshotSchema,
+  presenceStatusSchema,
+  userPresenceSchema,
+} from "./presence.js";
+export type {
+  PresenceSnapshot,
+  PresenceStatus,
+  UserPresence,
+} from "./presence.js";
 
 export {
 	LEADERBOARD_SIZE,

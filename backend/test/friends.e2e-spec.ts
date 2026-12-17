@@ -113,7 +113,8 @@ describe("Friends API types", () => {
 		const blankUser: PublicUser = {
 			id: "00000000-0000-0000-0000-000000000000",
 			username: "username",
-			avatarUrl: null
+			avatarUrl: null,
+			presence: { status: "OFFLINE", lastOnline: null }
 		};
 
 		const object = {

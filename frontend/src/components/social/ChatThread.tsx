@@ -1,8 +1,9 @@
-import { CHAT_MESSAGE_MAX_LENGTH, chatSendSchema, parseGameInvite, type PublicUser } from "@pointblank/shared";
+import { CHAT_MESSAGE_MAX_LENGTH, chatSendSchema, parseGameInvite } from "@pointblank/shared";
 import { useEffect, useState, type SubmitEvent, type UIEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../auth/AuthContext";
 import { useChat } from "../../chat/ChatContext";
+import type { ChatPartner } from "../../chat/ChatState";
 import { fetchChatHistory } from "../../hooks/chat";
 import { socket } from "../../socket/socket";
 import { useSocketStatus } from "../../socket/SocketContext";
@@ -14,7 +15,7 @@ const smallButton = "rounded-control border border-line px-2 text-sm text-ink ho
 
 type ChatThreadProps =
 {
-    partner: PublicUser;
+    partner: ChatPartner;
     onBack: () => void;
     onClose: () => void;
 };

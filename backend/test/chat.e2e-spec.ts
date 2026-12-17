@@ -273,8 +273,18 @@ describe("GET /api/chat", () => {
     ]);
     // The same shape as GET /api/friends, so a partner who isn't a friend has an avatar too
     expect(res.body.map((c: { partner: unknown }) => c.partner), "partners").toEqual([
-      { id: bob.id, username: "bob", avatarUrl: "/avatars/bob.png" },
-      { id: carol.id, username: "carol", avatarUrl: null },
+      {
+        id: bob.id,
+        username: "bob",
+        avatarUrl: "/avatars/bob.png",
+        presence: { status: "ONLINE", lastOnline: null },
+      },
+      {
+        id: carol.id,
+        username: "carol",
+        avatarUrl: null,
+        presence: { status: "ONLINE", lastOnline: null },
+      },
     ]);
     expect(conversations[0].lastMessage, "last message with bob").toEqual(lastWithBob);
 

@@ -41,7 +41,7 @@ beforeEach(() => {
     vi.spyOn(socket, "emit").mockReturnValue(socket);
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
     // The header already shows "alice", so use a distinct profile name to check the HUD.
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: user.id, username: "alice_new", avatarUrl: null })));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: user.id, username: "alice_new", avatarUrl: null, presence: { status: "OFFLINE", lastOnline: null } })));
     render(
         <ThemeProvider>
             <AuthContext value={{ user, loading: false, login: vi.fn(), register: vi.fn(), logout: vi.fn(), updateProfile: vi.fn() }}>

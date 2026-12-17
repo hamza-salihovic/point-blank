@@ -84,20 +84,21 @@ describe("Verify users api types", () => {
 	it("Verify PublicUser type", async () => {
 		const userId: UserId = "00000000-0000-0000-0000-000000000000";
 		const avatarUrl: AvatarUrl = "https://cdn.deadlock.wiki/thumb/Lash_Render.png/1200px-Lash_Render.png";
+		const presence = { status: "OFFLINE", lastOnline: null } as const;
 
-		expect(() => publicUserSchema.parse({id: userId, username: "The Lash", avatarUrl: avatarUrl})).not.toThrow();
-		expect(() => publicUserSchema.parse({id: userId, username: "The Lash"})).toThrow();
-		expect(() => publicUserSchema.parse({id: userId, avatarUrl: avatarUrl})).toThrow();
-		expect(() => publicUserSchema.parse({username: "The Lash", avatarUrl: avatarUrl})).toThrow();
+		expect(() => publicUserSchema.parse({id: userId, username: "The Lash", avatarUrl: avatarUrl, presence})).not.toThrow();
+		expect(() => publicUserSchema.parse({id: userId, username: "The Lash", presence})).toThrow();
+		expect(() => publicUserSchema.parse({id: userId, avatarUrl: avatarUrl, presence})).toThrow();
+		expect(() => publicUserSchema.parse({username: "The Lash", avatarUrl: avatarUrl, presence})).toThrow();
 		expect(() => publicUserSchema.parse({id: userId})).toThrow();
 		expect(() => publicUserSchema.parse({username: "The Lash"})).toThrow();
 		expect(() => publicUserSchema.parse({avatarUrl: avatarUrl})).toThrow();
 		expect(() => publicUserSchema.parse({})).toThrow();
 		
-		expect(() => publicUserSchema.parse({id: 69, username: "The Lash", avatarUrl: avatarUrl})).toThrow();
-		expect(() => publicUserSchema.parse({id: userId, username: 2147483647, avatarUrl: avatarUrl})).toThrow();
-		expect(() => publicUserSchema.parse({id: userId, username: "The Lash", avatarUrl: 420})).toThrow();
-		expect(() => publicUserSchema.parse({id: userId, username: "The Lash", avatarUrl: null})).not.toThrow();
+		expect(() => publicUserSchema.parse({id: 69, username: "The Lash", avatarUrl: avatarUrl, presence})).toThrow();
+		expect(() => publicUserSchema.parse({id: userId, username: 2147483647, avatarUrl: avatarUrl, presence})).toThrow();
+		expect(() => publicUserSchema.parse({id: userId, username: "The Lash", avatarUrl: 420, presence})).toThrow();
+		expect(() => publicUserSchema.parse({id: userId, username: "The Lash", avatarUrl: null, presence})).not.toThrow();
 	});
 });
 
@@ -176,7 +177,10 @@ describe("GET /api/users/:handle", () => {
 			.set("Cookie", cookieHeader(registered))
 			.send()
 			.expect(200);
-		expect(query.body).toEqual(userdata);
+		expect(query.body).toEqual({
+			...userdata,
+			presence: { status: "OFFLINE", lastOnline: null },
+		});
 	});
 	it("Queries a username, in any casing", async () => {
 		const registered = await register().expect(201);

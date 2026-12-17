@@ -1,9 +1,10 @@
-import type { FriendData, PublicUser } from "@pointblank/shared";
+import type { FriendData } from "@pointblank/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { acceptFriendRequest, blockUser, fetchFriends, removeFriend, sendFriendRequest, unblockUser } from "../../hooks/friends";
 import { AddFriend } from "./AddFriend";
 import { useChat } from "../../chat/ChatContext";
+import type { ChatPartner } from "../../chat/ChatState";
 import { useUsernames } from "../../game/useUsernames";
 
 const smallButton = "rounded-control border border-line px-2 text-sm text-ink hover:bg-ink/5 disabled:opacity-40";
@@ -12,7 +13,7 @@ const FRIENDS_REFRESH_MS = 5000;
 
 type UserRowProps =
 {
-    user: PublicUser;
+    user: ChatPartner;
     children: ReactNode;
     // Set: the name opens the chat instead of the profile
     onOpen?: () => void;
@@ -40,7 +41,7 @@ function UserRow({ user, children, onOpen, unread, onClose }: UserRowProps)
 
 type FriendsPanelProps =
 {
-    onOpenChat: (user: PublicUser) => void;
+    onOpenChat: (user: ChatPartner) => void;
     onClose: () => void;
 };
 

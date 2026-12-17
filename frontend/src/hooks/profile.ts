@@ -1,9 +1,11 @@
 import {
 	authUserSchema,
+	avatarUserSchema,
 	matchEntrySchema,
 	publicUserSchema,
 	userExtendedStatsSchema,
 	type AuthUser,
+	type AvatarUser,
 	type MatchEntry,
 	type PublicUser,
 	type UpdateProfilePayload,
@@ -35,14 +37,14 @@ export async function updateProfile(payload: UpdateProfilePayload): Promise<Auth
 	return authUserSchema.parse(await response.json());
 }
 
-export async function uploadAvatar(file: File): Promise<PublicUser>
+export async function uploadAvatar(file: File): Promise<AvatarUser>
 {
 	const body = new FormData();
 	body.append("avatar", file);
 	const response = await fetch("/api/users/me/avatar", { method: "POST", credentials: "include", body });
 	if (!response.ok)
 		throw new Error(await readApiError(response));
-	return publicUserSchema.parse(await response.json());
+	return avatarUserSchema.parse(await response.json());
 }
 
 export async function fetchStats(id: string): Promise<UserExtendedStats>

@@ -5,7 +5,7 @@ import {
 import { FileInterceptor } from "@nestjs/platform-express";
 import type { Response } from "express";
 import {
-	AuthUser, AVATAR_MAX_BYTES, UpdateProfilePayload, updateProfileSchema, UrlQuery
+	AuthUser, type AvatarUser, AVATAR_MAX_BYTES, UpdateProfilePayload, updateProfileSchema, UrlQuery
 } from "@pointblank/shared"
 import { Controller, Get, Param, HttpException, UseGuards, Query } from "@nestjs/common";
 import { 
@@ -24,10 +24,13 @@ import {
 } from "@pointblank/shared"
 import { PrismaService } from "../prisma/prisma.service";
 import { AuthedRequest, JwtAuthGuard } from "../auth/jwt-auth.guard";
+import { FriendsService } from "../friends/friends.service";
+import { toPublicUser } from "../presence/presence-policy";
+import { PresenceStore } from "../presence/presence-store";
 import { ZodBodyPipe } from "../common/pipes/zod-body.pipe";
 import { AvatarLimit } from "./avatar-limit";
 import { AvatarStorage } from "./avatar-storage";
-import { type AvatarUser, UsersService } from "./users.service";
+import { UsersService } from "./users.service";
 import { z } from "zod"
 
 @Controller("users")
@@ -72,7 +75,9 @@ export class UsersController {
 	constructor(
 		private readonly prismaService: PrismaService,
 		private readonly users: UsersService,
-		private readonly avatars: AvatarStorage
+		private readonly avatars: AvatarStorage,
+		private readonly friendsService: FriendsService,
+		private readonly presenceStore: PresenceStore,
 	) {}
 
 	@Get()
@@ -158,21 +163,23 @@ export class UsersController {
 
 	// Takes a user ID or a username. A username has at most 20 characters and no "-", so it can't look like a UUID
 	@Get(":handle")
-	async getUser( @Param("handle") handle: string): Promise<PublicUser | null> {
+	async getUser(@Param("handle") handle: string, @Req() req: AuthedRequest): Promise<PublicUser> {
 		const id = userIdSchema.safeParse(handle);
 		const username = usernameSchema.safeParse(handle);
 		if (!id.success && !username.success) {
 			throw new HttpException("Malformatted user ID or username", 400);
 		}
 
-		const user: PublicUser|null = await this.prismaService.user.findUnique({
-			select: {id: true, username: true, avatarUrl: true},
+		const user = await this.prismaService.user.findUnique({
+			select: {id: true, username: true, avatarUrl: true, lastOnline: true},
 			where: id.success ? {id: id.data} : {username: username.data}
 		});
 		if (user === null) {
 			throw new HttpException("Unknown user", 404);
 		}
-		return (user);
+
+		const blocked = await this.friendsService.isBlockedBetween(req.userId, user.id);
+		return (toPublicUser(user, this.presenceStore.getStatus(user.id), blocked));
 	}
 
 	@Get(":id/matches")
@@ -184,7 +191,7 @@ export class UsersController {
 			throw new HttpException("Malformatted user ID", 400);
 		}
 
-		const user: PublicUser|null = await this.prismaService.user.findUnique({
+		const user = await this.prismaService.user.findUnique({
 			select: {id: true, username: true, avatarUrl: true},
 			where: {id: parsedId}
 		});
@@ -276,7 +283,7 @@ export class UsersController {
 			throw new HttpException("Malformatted user ID", 400);
 		}
 
-		const user: PublicUser|null = await this.prismaService.user.findUnique({
+		const user = await this.prismaService.user.findUnique({
 			select: {id: true, username: true, avatarUrl: true},
 			where: {id: parsedId}
 		});
@@ -340,7 +347,7 @@ export class UsersController {
 			throw new HttpException("Malformatted user ID", 400);
 		}
 
-		const user: PublicUser|null = await this.prismaService.user.findUnique({
+		const user = await this.prismaService.user.findUnique({
 			select: {id: true, username: true, avatarUrl: true},
 			where: {id: parsedId}
 		});

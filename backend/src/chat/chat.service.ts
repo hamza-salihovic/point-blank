@@ -9,6 +9,8 @@ import {
 } from "@pointblank/shared";
 import { FriendsService } from "../friends/friends.service";
 import type { Prisma } from "../generated/prisma/client";
+import { toPublicUser } from "../presence/presence-policy";
+import { PresenceStore } from "../presence/presence-store";
 import { PrismaService } from "../prisma/prisma.service";
 import { ChatRateLimiter } from "./chat-rate-limit";
 
@@ -57,6 +59,7 @@ export class ChatService {
     private readonly prisma: PrismaService,
     private readonly friends: FriendsService,
     private readonly limiter: ChatRateLimiter,
+    private readonly presenceStore: PresenceStore,
   ) {}
 
   // Stores the message and returns it as delivered; throws ChatRefusal, storing nothing,
@@ -149,10 +152,19 @@ export class ChatService {
       return [];
     }
 
-    const partners = await this.prisma.user.findMany({
-      select: { id: true, username: true, avatarUrl: true },
-      where: { id: { in: latest.map((row) => row.partnerId) } },
-    });
+    const partnerIds = latest.map((row) => row.partnerId);
+    const [partners, blockedIds] = await Promise.all([
+      this.prisma.user.findMany({
+        select: {
+          id: true,
+          username: true,
+          avatarUrl: true,
+          lastOnline: true,
+        },
+        where: { id: { in: partnerIds } },
+      }),
+      this.friends.getBlockedPeerIds(me, partnerIds),
+    ]);
     const partnerById = new Map(partners.map((user) => [user.id, user]));
 
     return latest
@@ -160,7 +172,19 @@ export class ChatService {
       .flatMap((row) => {
         const partner = partnerById.get(row.partnerId);
         // A partner deleted in between takes their messages along (onDelete: Cascade)
-        return partner ? [{ partner, lastMessage: toPayload(row) }] : [];
+        if (!partner) {
+          return [];
+        }
+        return [
+          {
+            partner: toPublicUser(
+              partner,
+              this.presenceStore.getStatus(partner.id),
+              blockedIds.has(partner.id),
+            ),
+            lastMessage: toPayload(row),
+          },
+        ];
       });
   }
 }

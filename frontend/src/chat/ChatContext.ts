@@ -1,13 +1,12 @@
 import { createContext, useContext, type Dispatch } from "react";
-import type { ChatAction, ChatState } from "./ChatState";
-import type { PublicUser } from "@pointblank/shared";
+import type { ChatAction, ChatPartner, ChatState } from "./ChatState";
 
 type ChatContextValue =
 {
     state: ChatState;
     dispatch: Dispatch<ChatAction>;
     // Creates a room and invites partner to it once it exists
-    challenge: (partner: PublicUser) => void;
+    challenge: (partner: ChatPartner) => void;
     // Sends a refused invite again
     retryInvite: () => void;
 };
