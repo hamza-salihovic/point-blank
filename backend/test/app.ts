@@ -1,4 +1,5 @@
 import type { INestApplication } from "@nestjs/common";
+import { ThrottlerStorage, ThrottlerStorageService } from "@nestjs/throttler";
 import { Test, type TestingModuleBuilder } from "@nestjs/testing";
 import { AppModule } from "../src/app.module";
 import { configureApp } from "../src/app.setup";
@@ -23,5 +24,9 @@ export async function createTestApp(
 
 // Every table hangs off User, so CASCADE empties the whole schema
 export async function resetDatabase(app: INestApplication): Promise<void> {
+  // Tests reuse the same app, loopback IP and accounts. Clear in-memory limits too.
+  for (const store of app.get<ThrottlerStorageService>(ThrottlerStorage, { each: true })) {
+    store.onApplicationShutdown();
+  }
   await app.get(PrismaService).$executeRaw`TRUNCATE TABLE "User" CASCADE`;
 }

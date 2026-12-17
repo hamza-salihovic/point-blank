@@ -54,7 +54,7 @@ export class GameRecorderService implements OnModuleInit, OnModuleDestroy {
 			for (const file of fs.readdirSync(this.dataPath)) {
 				const filePath = join(this.dataPath, file);
 				try {
-					if (fs.statSync(filePath).birthtime < new Date(now - 30 * 24 * 60 * 60 * 1000)) { //older than 30 days
+					if (fs.statSync(filePath).mtime < new Date(now - 30 * 24 * 60 * 60 * 1000)) { //older than 30 days
 						try {
 							fs.rmSync(filePath);
 						}

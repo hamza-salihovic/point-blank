@@ -79,6 +79,18 @@ describe("GET /api/users/:id/stats", () => {
 		expect(res.body.mp_winLossRatio).toBeCloseTo(1 / 3);
 	});
 
+	it("uses shot counts for rounds per minute when recorded playtime is zero", async () => {
+		const id = await playerWithStats("alice", { sp_shotsFired: 2, mp_shotsFired: 3 });
+		const res = await get(id, "stats");
+		expect(res.body).toMatchObject({ sp_roundsPerMinute: 2, mp_roundsPerMinute: 3, roundsPerMinute: 5 });
+	});
+
+	it("uses wins as the ratio until the first loss", async () => {
+		const id = await playerWithStats("alice", { sp_gamesWon: 2, mp_gamesWon: 1 });
+		const res = await get(id, "stats");
+		expect(res.body).toMatchObject({ sp_winLossRatio: 2, mp_winLossRatio: 1, winLossRatio: 3 });
+	});
+
 	it("matches the shared contract, fractional ratios included", async () => {
 		const id = await playerWithStats("alice", { mp_gamesWon: 1, mp_gamesLost: 2, mp_shotsFired: 3, mp_playtime: 120 });
 

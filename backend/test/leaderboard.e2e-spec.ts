@@ -75,6 +75,14 @@ describe.each(MODES)("GET /api/leaderboard/$mode", ({ mode, other }) => {
 		]);
 	});
 
+	it("excludes other-mode players and ranks players with only losses", async () => {
+		await seedPlayer("other", { [`${other}_gamesWon`]: 1 });
+		await seedPlayer("rookie", record(0, 1));
+
+		const res = await getBoard();
+		expect(res.body).toMatchObject([{ rank: 1, user: { username: "rookie" } }]);
+	});
+
 	it("breaks a tie in wins by fewer losses", async () => {
 		// Created in the "wrong" order, so insertion order cannot pass the test by accident
 		await seedPlayer("worse", record(3, 5));

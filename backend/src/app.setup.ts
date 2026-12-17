@@ -5,6 +5,8 @@ import { setupPublicApiDocs } from "./public-api/public-api.docs";
 
 // Shared by main.ts and the e2e tests, so the tests run the app exactly as it is served
 export function configureApp(app: INestApplication): void {
+  // Only Caddy publishes a port. Trust the nearest hop for the client IP.
+  app.getHttpAdapter().getInstance().set("trust proxy", 1);
   app.setGlobalPrefix("api");
   setupPublicApiDocs(app);
   app.use(cookieParser());

@@ -12,6 +12,7 @@ import {
   expect,
   it,
 } from "vitest";
+import { AUTH_EMAIL_LIMIT, AUTH_IP_LIMIT, AUTH_LIMIT_MESSAGE } from "../src/auth/auth.module";
 import { AUTH_COOKIE, AUTH_TTL_SECONDS } from "../src/auth/auth-cookie";
 import { PrismaService } from "../src/prisma/prisma.service";
 import { createTestApp, resetDatabase } from "./app";
@@ -45,6 +46,31 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase(app);
+});
+
+describe.each(["login", "register"])("POST /api/auth/%s limits", route => {
+  // Omit the password to exercise the guards without paying for bcrypt.
+  function attempt(email: string, ip: string) {
+    return http().post(`/api/auth/${route}`).set("X-Forwarded-For", ip).send({ email });
+  }
+
+  it("limits a normalized email across IPs", async () => {
+    for (let i = 1; i <= AUTH_EMAIL_LIMIT; i++) {
+      await attempt(PLAYER.email, `192.0.2.${i}`).expect(400);
+    }
+    const res = await attempt(` ${PLAYER.email.toUpperCase()} `, "192.0.2.99").expect(429);
+    expect(res.body.message).toBe(AUTH_LIMIT_MESSAGE);
+    await attempt("other@example.com", "192.0.2.99").expect(400);
+  });
+
+  it("limits the nearest forwarded IP across emails", async () => {
+    for (let i = 1; i <= AUTH_IP_LIMIT; i++) {
+      await attempt(`user${i}@example.com`, `192.0.2.${i}, 192.0.2.99`).expect(400);
+    }
+    const res = await attempt(PLAYER.email, "192.0.2.99").expect(429);
+    expect(res.body.message).toBe(AUTH_LIMIT_MESSAGE);
+    await attempt(PLAYER.email, "192.0.2.100").expect(400);
+  });
 });
 
 describe("POST /api/auth/register", () => {

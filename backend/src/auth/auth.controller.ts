@@ -17,6 +17,7 @@ import {
   type RegisterPayload,
 } from "@pointblank/shared";
 import type { Request, Response } from "express";
+import { ThrottlerGuard } from "@nestjs/throttler";
 import { ZodBodyPipe } from "../common/pipes/zod-body.pipe";
 import { AUTH_COOKIE, AUTH_TTL_SECONDS, authCookieOptions } from "./auth-cookie";
 import { AuthService } from "./auth.service";
@@ -28,6 +29,7 @@ export class AuthController {
 
   // A new player is logged in right away
   @Post("register")
+  @UseGuards(ThrottlerGuard)
   async register(
     @Body(new ZodBodyPipe(registerSchema)) body: RegisterPayload,
     @Res({ passthrough: true }) res: Response,
@@ -38,6 +40,7 @@ export class AuthController {
   }
 
   @Post("login")
+  @UseGuards(ThrottlerGuard)
   @HttpCode(200)
   async login(
     @Body(new ZodBodyPipe(loginSchema)) body: LoginPayload,

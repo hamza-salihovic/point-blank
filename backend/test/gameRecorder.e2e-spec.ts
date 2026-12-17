@@ -184,10 +184,15 @@ it("on startup aborts unfinished matches and deletes everything older than 30 da
   });
   const file = join(dir, randomUUID());
   fs.writeFileSync(file, "{}");
+  const expired = join(dir, randomUUID());
+  fs.writeFileSync(expired, "{}");
+  const lastWrite = new Date(Date.now() - 31 * DAY_MS);
+  fs.utimesSync(expired, lastWrite, lastWrite);
 
   await (await createRecorderApp()).close();
   expect(await prisma.match.findUnique({ where: { id: unfinished.id } })).toMatchObject({ status: "ABORTED" });
   expect(await prisma.match.findUnique({ where: { id: old.id } })).toBeNull();
+  expect(fs.existsSync(expired)).toBe(false);
   expect(fs.existsSync(file), "a new record stays").toBe(true);
 
   vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31 * DAY_MS);
