@@ -41,7 +41,7 @@ it("keeps a renamed demo account and rotates its password on restart", async () 
   const user = await prisma.user.findUniqueOrThrow({ where: { id: demo.id } });
   expect(user.username).toBe("renamed");
   expect(user.email).toBe(demo.email);
-  expect(await bcrypt.compare("next demo password", user.passwordHash)).toBe(true);
+  expect(await bcrypt.compare("next demo password", user.passwordHash ?? "")).toBe(true);
   expect(await prisma.user.count()).toBe(5);
 });
 
@@ -62,5 +62,5 @@ it("leaves a player who took the demo account's old username and email alone", a
 
   expect(await prisma.user.findUnique({ where: { id: player.id } })).toEqual(player);
   const user = await prisma.user.findUniqueOrThrow({ where: { id: demo.id } });
-  expect(await bcrypt.compare("next demo password", user.passwordHash)).toBe(true);
+  expect(await bcrypt.compare("next demo password", user.passwordHash ?? "")).toBe(true);
 });

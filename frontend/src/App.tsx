@@ -1,3 +1,4 @@
+import { FinishRegistration } from "./pages/FinishRegistration";
 import { lazy, Suspense } from "react";
 import { Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Landing } from "./pages/Landing";
@@ -45,6 +46,7 @@ export function App()
 			<Route path="/" element={<Landing />} />
 			<Route path="/login" element={<Login />} />
 			<Route path="/register" element={<Register />} />
+			<Route path="/register/42" element={<FinishRegistration />} />
 			<Route path="/privacy" element={<Privacy />} />
 			<Route path="/terms" element={<Terms />} />
 			<Route path="*" element={<NotFound />} />

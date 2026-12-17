@@ -13,3 +13,12 @@ export const authCookieOptions: CookieOptions = {
   sameSite: "lax",
   path: "/",
 };
+
+export const FLOW_COOKIE = "__Host-42-flow";
+
+export function setAuthCookie(res: import("express").Response, token: string) {
+  res.cookie(AUTH_COOKIE, token, {
+    ...authCookieOptions,
+    maxAge: AUTH_TTL_SECONDS * 1000,
+  });
+}

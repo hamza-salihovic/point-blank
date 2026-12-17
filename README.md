@@ -108,6 +108,41 @@ docker compose exec backend npx -w @pointblank/backend vitest run --config vites
 
 The same `npm test` / `npm run test:e2e` work on the host (on Node 22, 22.22.3+ is recommended) once `.env` points `DATABASE_URL` at a reachable Postgres. The avatar tests in `test:e2e` also need Pillow for the `python3` on your `PATH`. Install `python3-pil` on Debian or Ubuntu, or install `pillow` in an active virtual environment. `pip install --user` won't work because the backend runs Python in isolated mode. CI runs both in *CI - Lint & Typecheck*.
 
+### Optional 42 login
+
+Run `make up` once to create `.env` and see your HTTPS address. Skip this section for password-only login.
+
+1. In your [42 Intra application](https://profile.intra.42.fr/oauth/applications), select the `public` scope. Set the redirect URI to your HTTPS address followed by `/api/auth/42/callback`, for example `https://localhost:8443/api/auth/42/callback`.
+2. Remove the old `COMPOSE_FILE` line if you used the previous 42 setup. Copy the three optional settings from [.env.example](.env.example) into `.env`. Use the public application UID and the exact browser origin, including any nonstandard port. Omit the trailing slash.
+
+   ```dotenv
+   FORTY_TWO_SECRET_FILE=${HOME}/.config/pointblank/42-secret
+   FORTY_TWO_CLIENT_ID=your-public-application-uid
+   FORTY_TWO_ORIGIN=https://localhost:8443
+   ```
+
+3. Save **only the application secret** in `~/.config/pointblank/42-secret` as one line. The frontend shares the project directory, including `.env`. Docker Compose mounts this file read-only in the backend. To create it with private permissions and open it in your editor, run
+
+   ```sh
+   mkdir -p ~/.config/pointblank
+   touch ~/.config/pointblank/42-secret
+   chmod 600 ~/.config/pointblank/42-secret
+   "${EDITOR:-nano}" ~/.config/pointblank/42-secret
+   ```
+
+4. Run `make up`. It checks that the backend loaded the settings and prints the login URL. Run `make check-42` to verify the credentials directly with 42. The check discards the application token.
+
+If the buttons are missing, compare the browser address with `FORTY_TWO_ORIGIN`. If 42 rejects the redirect, check the full callback URL from step 1. After replacing the secret, run `make down` followed by `make up` to mount the new file.
+
+To link an existing account, sign in with your password and open **Edit profile**. Shared demo accounts cannot link.
+
+#### How the code works
+
+- [FortyTwo.tsx](frontend/src/components/FortyTwo.tsx) tells the backend which button you clicked. The [controller](backend/src/auth/forty-two.controller.ts) remembers the action and gives your browser a temporary, secure HttpOnly cookie. The browser goes to 42 with a random value called `state`.
+- 42 sends the browser back with a short-lived code. The backend checks the cookie and state together and consumes that request once. [FortyTwoService](backend/src/auth/forty-two.service.ts) exchanges the code and application secret for a token directly with 42. It uses that token to read your profile once. The app does not save the token.
+- Registration takes your email from 42. [FinishRegistration](frontend/src/pages/FinishRegistration.tsx) lets you confirm or change the suggested username. Only then does the backend create the user. Pending requests live in memory on one backend for up to ten minutes per step. If the backend restarts, start again.
+- Login looks up the unique 42 ID. Matching email addresses never grant access or merge accounts. Linking requires the same signed-in session that confirmed the password. Both login methods issue the usual session cookie, which the app and game sockets already understand.
+
 ### Public API demo (#99)
 
 On your profile, open **API key** below recent matches to create, copy, replace or revoke a key. With your login cookie, `GET /api/users/me/api-keys` returns the active key's creation time as `createdAt`, or `null` in that field if no key is active.
@@ -229,7 +264,7 @@ ft_transcendence/
 
 The schema lives in `backend/prisma/schema.prisma`. On startup the backend applies pending migrations and seeds five demo accounts. Each has a permanent `seedLogin` so restarting applies `SEED_USER_PASSWORD` to the same account even after a profile edit. If you change a demo account's email, use the new address to log in.
 
-* `User` stores the player's ID, email, username, password hash, optional avatar URL and, for demo accounts, `seedLogin`.
+* `User` stores the player's ID, email, username, optional password hash, optional unique 42 ID, optional avatar URL and, for demo accounts, `seedLogin`.
 * `ApiKey` stores the current digest, issue time and optional revocation time for one account. Deleting the account removes the row.
 * `Friendship`: requester, addressee, status (`PENDING`, `ACCEPTED`, `BLOCKED`)
 * `Match`: player1, optional player2, status, optional winner

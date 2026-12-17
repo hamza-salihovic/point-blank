@@ -1,3 +1,5 @@
+import { FortyTwoController } from "./forty-two.controller";
+import { FortyTwoService } from "./forty-two.service";
 import { Module } from "@nestjs/common";
 import { ThrottlerModule } from "@nestjs/throttler";
 import { emailSchema } from "@pointblank/shared";
@@ -25,15 +27,18 @@ export const AUTH_LIMIT_MESSAGE = "Too many attempts. Try again in a minute.";
           ttl: 60_000,
           limit: AUTH_EMAIL_LIMIT,
           // Guards run before the body pipe. Invalid emails only count against the IP.
-          skipIf: context => !emailSchema.safeParse(context.switchToHttp().getRequest().body?.email).success,
-          getTracker: req => emailSchema.parse(req.body.email),
+          skipIf: context => {
+            const req = context.switchToHttp().getRequest();
+            return !req.userId && !emailSchema.safeParse(req.body?.email).success;
+          },
+          getTracker: req => req.userId ?? emailSchema.parse(req.body.email),
           setHeaders: false,
         },
       ],
     }),
   ],
-  controllers: [AuthController],
-  providers: [AuthService, JwtAuthGuard],
+  controllers: [AuthController, FortyTwoController],
+  providers: [FortyTwoService, AuthService, JwtAuthGuard],
   exports: [JwtAuthGuard, SessionModule],
 })
 export class AuthModule {}

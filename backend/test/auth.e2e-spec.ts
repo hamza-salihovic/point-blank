@@ -94,7 +94,7 @@ describe("POST /api/auth/register", () => {
       where: { id: (res.body as AuthUser).id },
     });
     expect(stored.passwordHash).not.toContain(PLAYER.password);
-    await expect(bcrypt.compare(PLAYER.password, stored.passwordHash)).resolves.toBe(true);
+    await expect(bcrypt.compare(PLAYER.password, stored.passwordHash ?? "")).resolves.toBe(true);
   });
 
   it("stores username and email lowercased, so case variants are the same account", async () => {

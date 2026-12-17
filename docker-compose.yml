@@ -137,6 +137,8 @@ services:
       - npm_cache:/npm-cache
       # Uploaded avatars. make clean keeps them, like the database rows that point to them.
       - avatars:/avatars
+    secrets:
+      - forty_two_secret
     env_file:
       - .env
     environment:
@@ -185,6 +187,11 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+
+secrets:
+  forty_two_secret:
+    # Compose requires an existing source. An empty read keeps 42 disabled by default.
+    file: ${FORTY_TWO_SECRET_FILE:-/dev/null}
 
 volumes:
   pg_data:
