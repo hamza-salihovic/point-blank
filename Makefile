@@ -35,7 +35,7 @@ up lan: prepare
 		PUBLIC_HOST=$$(sh docker-dev.sh lan-ip); export PUBLIC_HOST; \
 		printf 'Detected LAN IP: %s\n' "$$PUBLIC_HOST"; \
 	fi; \
-	trap 'docker compose logs --tail=20 proxy backend install >&2' EXIT; \
+	trap 'docker compose logs --tail=40 proxy backend install >&2' EXIT; \
 	sh docker-dev.sh up --build -d --wait; \
 	address=$$(docker compose port proxy 443); port=$${address##*:}; \
 	suffix=""; if [ "$$port" != 443 ]; then suffix=":$$port"; fi; \
