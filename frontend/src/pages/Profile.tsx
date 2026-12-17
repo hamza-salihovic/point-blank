@@ -12,6 +12,7 @@ import {
 	sendFriendRequest,
 	unblockUser,
 } from "../hooks/friends";
+import { ApiKeyCard } from "../components/ApiKeyCard";
 import { EditProfile } from "../components/EditProfile";
 import { MatchHistory, PlayerStats } from "../components/PlayerRecord";
 import { Alert } from "../components/ui/Alert";
@@ -337,6 +338,7 @@ function ProfileView({ handle }: { handle: string | undefined })
 
 				<PlayerStats userId={profile.id} />
 				<MatchHistory userId={profile.id} />
+				{relation === "self" && <ApiKeyCard />}
 			</article>
 		</div>
 	);

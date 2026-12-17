@@ -7,7 +7,7 @@ export function setupPublicApiDocs(app: INestApplication): void {
     .setTitle("Point Blank public API")
     .setVersion("1")
     .setDescription(
-      "Create a key with POST /api/users/me/api-keys using your login cookie. " +
+      "Create a key on your profile under API key, or use POST /api/users/me/api-keys with your login cookie. " +
       `Enter the key in Authorize. All five operations share ${PUBLIC_API_REQUESTS_PER_MINUTE} requests per minute.`,
     )
     .addApiKey({ type: "apiKey", in: "header", name: "X-API-Key" }, "apiKey")

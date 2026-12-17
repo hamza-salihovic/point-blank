@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { AuthUser, MatchEntry, PublicUser } from "@pointblank/shared";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthContext } from "./auth/AuthContext";
@@ -35,9 +35,16 @@ let bobStats = stats(0, 0);
 let bobMatches: MatchEntry[] = [];
 let friendsDown = false;
 
+const keyRequest = vi.fn<(method: string) => Promise<Response>>();
+
 // Answers like the backend: a user is found by id or by username in any casing
-const fetchMock = vi.fn(async (url: string) =>
+const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
 {
+    if (url.startsWith("/api/users/me/api-keys"))
+    {
+        const method = init?.method ?? "GET";
+        return keyRequest(url.endsWith("?create=only") ? `${method} create` : method);
+    }
     if (url.endsWith("/stats"))
         return json(bobStats);
     if (url.endsWith("/matches"))
@@ -73,6 +80,7 @@ function open(handle: string)
 beforeEach(() =>
 {
     fetchMock.mockClear();
+    keyRequest.mockReset().mockImplementation(async () => json({ createdAt: null }));
     bobStats = stats(0, 0);
     bobMatches = [];
     friendsDown = false;
@@ -154,4 +162,125 @@ it("clears a failed friends refresh once the next one works", async () => {
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(screen.queryByText("Friends are down")).toBeNull();
     expect(screen.getByRole("button", { name: "Add friend" })).toBeTruthy();
+});
+
+describe("profile API key", () => {
+    const createdAt = "2026-12-14T18:30:00.000Z";
+    const key = "a".repeat(43);
+    const button = (name: string) => screen.getByRole("button", { name });
+
+    it("does not display or request key information on another profile", async () => {
+        open("bob");
+        await screen.findByText("No matches yet");
+        expect(screen.queryByRole("heading", { name: "API key" })).toBeNull();
+        expect(keyRequest).not.toHaveBeenCalled();
+    });
+
+    it("creates a key, confirms copying and only shows the date on a fresh visit", async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal("navigator", { clipboard: { writeText } });
+        keyRequest.mockResolvedValueOnce(json({ createdAt: null }))
+            .mockResolvedValueOnce(json({ key }, 201))
+            .mockResolvedValueOnce(json({ createdAt }));
+
+        open("alice");
+        fireEvent.click(await screen.findByRole("button", { name: "Create key" }));
+        expect(screen.getByRole("link", { name: "public API" }).getAttribute("href")).toBe("/api/public/docs");
+        expect(await screen.findByDisplayValue(key)).toBeTruthy();
+        expect(screen.getByText(/won’t be shown again/)).toBeTruthy();
+        fireEvent.click(button("Copy"));
+        expect(await screen.findByText("Key copied.")).toBeTruthy();
+        expect(writeText).toHaveBeenCalledWith(key);
+        expect(screen.getByText("/profile/alice")).toBeTruthy();
+        expect(JSON.stringify(localStorage)).not.toContain(key);
+
+        cleanup();
+        open("alice");
+        await screen.findByRole("button", { name: "Replace key" });
+        expect(screen.getByText(new Date(createdAt).toLocaleString()).getAttribute("datetime")).toBe(createdAt);
+        expect(screen.queryByDisplayValue(key)).toBeNull();
+        expect(keyRequest.mock.calls).toEqual([["GET"], ["POST create"], ["GET"]]);
+    });
+
+    it("shows the active key instead of replacing it when another tab created one first", async () => {
+        const confirm = vi.fn();
+        vi.stubGlobal("confirm", confirm);
+        keyRequest.mockResolvedValueOnce(json({ createdAt: null }))
+            .mockResolvedValueOnce(json({ message: "An API key is already active" }, 409))
+            .mockResolvedValueOnce(json({ createdAt }));
+        open("alice");
+        fireEvent.click(await screen.findByRole("button", { name: "Create key" }));
+        await screen.findByRole("button", { name: "Replace key" });
+        expect(screen.getByText(/You already have an active key/).closest("[role=status]")).toBeTruthy();
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(confirm).not.toHaveBeenCalled();
+        expect(keyRequest.mock.calls).toEqual([["GET"], ["POST create"], ["GET"]]);
+    });
+
+    it("drops the conflict notice when the key was revoked before the status check", async () => {
+        keyRequest.mockResolvedValueOnce(json({ createdAt: null }))
+            .mockResolvedValueOnce(json({ message: "An API key is already active" }, 409))
+            .mockResolvedValueOnce(json({ createdAt: null }));
+        open("alice");
+        fireEvent.click(await screen.findByRole("button", { name: "Create key" }));
+        await waitFor(() => expect(keyRequest).toHaveBeenCalledTimes(3));
+        await screen.findByRole("button", { name: "Create key" });
+        expect(screen.queryByText(/You already have an active key/)).toBeNull();
+        expect(keyRequest.mock.calls).toEqual([["GET"], ["POST create"], ["GET"]]);
+    });
+
+    it("confirms replacement, keeps the key selectable if copying fails and can hide it", async () => {
+        const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+        vi.stubGlobal("confirm", confirm);
+        vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("Denied")) } });
+        keyRequest.mockResolvedValueOnce(json({ createdAt }))
+            .mockResolvedValueOnce(json({ key }, 201))
+            .mockResolvedValueOnce(json({ createdAt }));
+        open("alice");
+        fireEvent.click(await screen.findByRole("button", { name: "Replace key" }));
+        expect(keyRequest.mock.calls).toEqual([["GET"]]);
+        fireEvent.click(button("Replace key"));
+        fireEvent.click(await screen.findByRole("button", { name: "Copy" }));
+        expect((await screen.findByRole("alert")).textContent).toContain("copy it manually");
+        const input = screen.getByDisplayValue<HTMLInputElement>(key);
+        expect(input.readOnly).toBe(true);
+        input.select();
+        expect(input.selectionEnd).toBe(key.length);
+        fireEvent.click(button("Hide key"));
+        await screen.findByRole("button", { name: "Revoke" });
+        expect(screen.queryByDisplayValue(key)).toBeNull();
+        expect(keyRequest.mock.calls).toEqual([["GET"], ["POST"], ["GET"]]);
+    });
+
+    it("asks before revoking and disables both actions until the request completes", async () => {
+        vi.stubGlobal("confirm", vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true));
+        let finish!: (response: Response) => void;
+        const pending = new Promise<Response>((resolve) => { finish = resolve; });
+        keyRequest.mockResolvedValueOnce(json({ createdAt })).mockReturnValueOnce(pending);
+        open("alice");
+        fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+        expect(keyRequest.mock.calls).toEqual([["GET"]]);
+        fireEvent.click(button("Revoke"));
+        expect(button("Revoke").hasAttribute("disabled")).toBe(true);
+        expect(button("Replace key").hasAttribute("disabled")).toBe(true);
+        finish(new Response(null, { status: 204 }));
+        await screen.findByRole("button", { name: "Create key" });
+        expect(keyRequest.mock.calls).toEqual([["GET"], ["DELETE"]]);
+    });
+
+    it("checks status again after a lost response so a retry cannot silently replace a key", async () => {
+        keyRequest.mockResolvedValueOnce(json({}, 500))
+            .mockResolvedValueOnce(json({ createdAt: null }))
+            .mockRejectedValueOnce(new Error("Offline"))
+            .mockResolvedValueOnce(json({ createdAt }));
+        open("alice");
+        expect((await screen.findByRole("alert")).textContent).toContain("Could not load");
+        expect(screen.queryByRole("button", { name: "Create key" })).toBeNull();
+        fireEvent.click(button("Check key status"));
+        fireEvent.click(await screen.findByRole("button", { name: "Create key" }));
+        expect((await screen.findByRole("alert")).textContent).toContain("Could not confirm");
+        fireEvent.click(button("Check key status"));
+        await screen.findByRole("button", { name: "Replace key" });
+        expect(keyRequest.mock.calls).toEqual([["GET"], ["GET"], ["POST create"], ["GET"]]);
+    });
 });
