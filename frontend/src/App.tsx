@@ -9,6 +9,7 @@ import { NotFound } from "./pages/NotFound";
 import { GameScreen } from "./pages/GameScreen";
 import { Terms } from "./pages/Terms";
 import { Leaderboard } from "./pages/Leaderboard";
+import { Achievements } from "./pages/Achievements";
 import { Profile } from "./pages/Profile";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import {AppShell} from "./components/AppShell";
@@ -55,6 +56,7 @@ export function App()
 				<Route path="/profile/:handle" element={<Profile />} />
 				<Route path="/play/:roomId" element={<GameScreen />} />
 				<Route path="/leaderboard" element={<Leaderboard />} />
+				<Route path="/achievements" element={<Achievements />} />
 			</Route>
 		</Route>
 	</Routes>
