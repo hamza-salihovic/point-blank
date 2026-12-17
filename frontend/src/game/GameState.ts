@@ -201,7 +201,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState
             return {
                 ...next,
                 updateLog: hasMatchStart ? [batch] : [...state.updateLog, batch],
-                turn: next.matchId === action.matchId ? action.turn : next.turn,
+                turn: action.turn,
                 turnEndsAt: action.turnEndsAt !== undefined ? action.turnEndsAt : next.turnEndsAt,
                 timedOut: action.timedOut ?? false,
                 pending: false,
