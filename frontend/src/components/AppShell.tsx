@@ -93,6 +93,7 @@ export function AppShell()
 					<nav>
 						<ul className="flex items-center gap-5">
 							<li><NavLink to="/lobby" className={navLinkClass} onClick={clearStandaloneResult}>Lobby</NavLink></li>
+							<li><NavLink to="/leaderboard" className={navLinkClass} onClick={clearStandaloneResult}>Leaderboard</NavLink></li>
 						</ul>
 					</nav>
 

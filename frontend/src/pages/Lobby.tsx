@@ -4,6 +4,7 @@ import {
 	DEFAULT_BOT_DIFFICULTY,
 	botDifficultySchema,
 	getBotDisplayName,
+	isBotPlayer,
 	roomIdSchema,
 	type BotDifficulty,
 	type LobbyPlayBotInput,
@@ -19,6 +20,7 @@ import { useUsernames } from "../game/useUsernames";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { socket } from "../socket/socket";
 import { useSocketStatus } from "../socket/SocketContext";
+import { Link } from "react-router-dom";
 
 export function Lobby()
 {
@@ -69,12 +71,20 @@ export function Lobby()
 						Room <span className="font-mono">{roomId}</span>
 					</h1>
 					<ul className="mt-4 flex flex-col gap-1 text-sm text-ink">
-						{state.roomPlayers.map((id) => (
-							<li key={id} className="flex items-baseline gap-2">
-								<span>{user !== null && id === user.id ? user.username : usernames[id] ?? "Unknown"}</span>
-								{user !== null && id === user.id && <span className="text-xs text-faint">(you)</span>}
-							</li>
-						))}
+						{state.roomPlayers.map((id) =>
+						{
+							const me = user !== null && id === user.id;
+							const name = me ? user.username : usernames[id] ?? "Unknown";
+							return (
+								<li key={id} className="flex items-baseline gap-2">
+									{/* A CPU has no profile to link to */}
+									{isBotPlayer(id)
+										? <span>{name}</span>
+										: <Link to={`/profile/${id}`} className="hover:underline">{name}</Link>}
+									{me && <span className="text-xs text-faint">(you)</span>}
+								</li>
+							);
+						})}
 					</ul>
 					<div className="mt-6 flex flex-col gap-2">
 						{matchRunning ? (
