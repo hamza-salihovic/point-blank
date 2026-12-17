@@ -1,4 +1,4 @@
-.PHONY: up lan down test clean fclean re prepare doctor
+.PHONY: up lan down test clean fclean re prepare doctor check-42
 .DEFAULT_GOAL := up
 # A recipe that fails halfway must not leave a truncated .env behind, which make would then keep.
 .DELETE_ON_ERROR:
@@ -10,6 +10,9 @@
 	test "$${#secret}" -eq 64; \
 	JWT_SECRET="$$secret" awk '/^JWT_SECRET=/ { $$0 = "JWT_SECRET=" ENVIRON["JWT_SECRET"] } 1' < .env.example > .env
 	@echo "Created .env with a new local JWT secret"
+
+check-42:
+	@sh check-42.sh --live
 
 # Pre-create the volume mount points, or the Docker daemon would create them as root.
 prepare: .env
@@ -53,6 +56,7 @@ up lan: prepare
 	printf '\nReady at %s\n' "$$url"; \
 	case "$$host" in *:*) host="[$$host]" ;; esac; \
 	if [ "$$host" != localhost ]; then printf 'LAN: https://%s%s\n' "$$host" "$$suffix"; fi
+	@if grep -q '^FORTY_TWO_CLIENT_ID=' .env; then sh check-42.sh; fi
 
 # Stop the stack. The database and installed packages are kept.
 down:

@@ -32,7 +32,8 @@ model User {
 	username		String		@unique
 	// Original demo login, independent of the editable username and email.
 	seedLogin		String?		@unique
-	passwordHash	String
+	passwordHash	String?
+	fortyTwoId		String?		@unique
 	avatarUrl		String?
 	created			DateTime	@default(now())
 	updated			DateTime	@updatedAt @default(now())

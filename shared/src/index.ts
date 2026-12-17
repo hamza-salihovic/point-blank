@@ -9,7 +9,7 @@ export {
   registerSchema,
   usernameSchema,
 } from "./auth.js";
-export type { AuthUser, LoginPayload, RegisterPayload } from "./auth.js";
+export type { AuthUser, FortyTwoStatus, LoginPayload, RegisterPayload } from "./auth.js";
 
 export {
   BOT_DIFFICULTIES,

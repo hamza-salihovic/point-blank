@@ -1,3 +1,4 @@
+import { FortyTwoMessage } from "../components/FortyTwo";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import type { FriendData, PublicUser } from "@pointblank/shared";
@@ -331,6 +332,7 @@ function ProfileView({ handle }: { handle: string | undefined })
 					</div>
 				</div>
 
+				{relation === "self" && <FortyTwoMessage />}
 				{shownError !== null && (
 					<div className="mt-4">
 						<Alert variant="error">{shownError}</Alert>

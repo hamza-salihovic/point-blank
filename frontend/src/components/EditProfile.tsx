@@ -1,3 +1,5 @@
+import { FortyTwoButton } from "./FortyTwo";
+import { useFortyTwo } from "../hooks/useFortyTwo";
 import { useRef, useState, type ChangeEvent, type SyntheticEvent } from "react";
 import {
 	AVATAR_MAX_BYTES,
@@ -30,6 +32,7 @@ const errorMessage = (error: unknown, fallback: string): string =>
 export function EditProfile({ me, onAvatar, onSaved, onClose }: EditProfileProps)
 {
 	const { updateProfile } = useAuth();
+	const status = useFortyTwo();
 	const [username, setUsername] = useState(me.username);
 	const [email, setEmail] = useState(me.email);
 	const [currentPassword, setCurrentPassword] = useState("");
@@ -166,6 +169,8 @@ export function EditProfile({ me, onAvatar, onSaved, onClose }: EditProfileProps
 				/>
 				<FormField
 					label="Email"
+					readOnly={status?.passwordless}
+					hint={status?.passwordless ? "Email supplied by 42." : undefined}
 					type="email"
 					autoComplete="email"
 					value={email}
@@ -197,6 +202,8 @@ export function EditProfile({ me, onAvatar, onSaved, onClose }: EditProfileProps
 					<Button variant="ghost" disabled={pending !== null} onClick={onClose}>Cancel</Button>
 				</div>
 			</form>
+			{status?.linked && <p className="mt-4 text-sm text-muted">42 account linked</p>}
+			{status?.canLink && status.origin === window.location.origin && <FortyTwoButton kind="link" />}
 		</section>
 	);
 }

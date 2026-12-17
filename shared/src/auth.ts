@@ -45,3 +45,10 @@ export const authUserSchema = z.object({
 export type RegisterPayload = z.infer<typeof registerSchema>;
 export type LoginPayload = z.infer<typeof loginSchema>;
 export type AuthUser = z.infer<typeof authUserSchema>;
+
+export type FortyTwoStatus = {
+  origin: string | null;
+  linked: boolean;
+  canLink: boolean;
+  passwordless: boolean;
+};

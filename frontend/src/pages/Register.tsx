@@ -1,3 +1,4 @@
+import { FortyTwoLogin } from "../components/FortyTwo";
 import { useState } from "react";
 import type { SyntheticEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -111,6 +112,7 @@ export function Register() {
 						{pending ? "Registering..." : "Register"}
 					</Button>
 				</form>
+				<FortyTwoLogin kind="register" />
 			</div>
 		</div>
 	);

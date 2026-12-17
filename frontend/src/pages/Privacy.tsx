@@ -24,7 +24,8 @@ export function Privacy()
 				<h3 className={h3Class}>Your account</h3>
 				<ul className={listClass}>
 					<li>Your username, so other players can find you, and your email address, which is only used to log in.</li>
-					<li>Your password, but never in readable form. Only a one-way hash (bcrypt), from which the password can't be recovered.</li>
+					<li>If you choose a password, we never store it in readable form. Only a one-way hash (bcrypt), from which the password can't be recovered.</li>
+					<li>If you use 42, we store your 42 user ID. Registration uses your 42 email and suggests your login as a username. We discard the 42 access token after fetching your profile.</li>
 					<li>An avatar, if you set one.</li>
 					<li>If you create an API key, we link its one-way hash, creation time and any revocation time to your account. We show the key only once. Anyone with the key can read your friends, requests and blocked players, manage friendships and rename your account.</li>
 					<li>When your account was created and last changed, and when you were last online.</li>
@@ -42,9 +43,9 @@ export function Privacy()
 				</ul>
 				<h2 className={h2Class}>Cookies</h2>
 				<p>
-					This site uses exactly one cookie, <code className={codeClass}>(access_token)</code>. It keeps you logged in for 24 hours after you log in. Without it the site can't work and we do not need your consent.
+					The session cookie is <code className={codeClass}>(access_token)</code>. It keeps you logged in for 24 hours after you log in. Without it the site can't work and we do not need your consent.
 					The cookie can't be read by scripts on the page <code className={codeClass}>(HttpOnly)</code> and is only sent over an encrypted connection <code className={codeClass}>(Secure)</code>. Logging out removes it.
-					There are no other cookies. No tracking, no analytics, no advertising and nothing from third parties.
+					When you use 42, a temporary secure cookie matches your browser to the authorization request. This cookie and pending registration details expire after ten minutes.
 				</p>
 				<h2 className={h2Class}>How long do we keep it?</h2>
 				<p>
@@ -55,7 +56,7 @@ export function Privacy()
 				</p>
 				<h2 className={h2Class}>Where it is stored and who can see it</h2>
 				<p>
-					We store avatars as files and other account data in PostgreSQL on the computer running this project. It is never sold or passed on and the site loads nothing from other servers. No external fonts, scripts or services.
+					We store avatars as files and other account data in PostgreSQL on the computer running this project. We never sell your data. Choosing 42 takes you to its authorization page and lets our server request your profile.
 					Other players can see your username, your avatar and your game results. Your email address and your messages to other people are not shown to anyone else.
 				</p>
 				<h2 className={h2Class}>Deleting your account</h2>

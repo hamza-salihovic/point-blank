@@ -19,7 +19,7 @@ import {
 import type { Request, Response } from "express";
 import { ThrottlerGuard } from "@nestjs/throttler";
 import { ZodBodyPipe } from "../common/pipes/zod-body.pipe";
-import { AUTH_COOKIE, AUTH_TTL_SECONDS, authCookieOptions } from "./auth-cookie";
+import { AUTH_COOKIE, FLOW_COOKIE, authCookieOptions, setAuthCookie } from "./auth-cookie";
 import { AuthService } from "./auth.service";
 import { JwtAuthGuard, type AuthedRequest } from "./jwt-auth.guard";
 
@@ -35,7 +35,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthUser> {
     const user = await this.auth.register(body);
-    await this.setAuthCookie(res, user);
+    setAuthCookie(res, await this.auth.signToken(user));
     return user;
   }
 
@@ -47,13 +47,14 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthUser> {
     const user = await this.auth.login(body);
-    await this.setAuthCookie(res, user);
+    setAuthCookie(res, await this.auth.signToken(user));
     return user;
   }
 
   @Post("logout")
   @HttpCode(204)
   logout(@Res({ passthrough: true }) res: Response): void {
+    res.clearCookie(FLOW_COOKIE, authCookieOptions);
     res.clearCookie(AUTH_COOKIE, authCookieOptions);
   }
 
@@ -76,13 +77,5 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   me(@Req() req: AuthedRequest): Promise<AuthUser> {
     return this.auth.me(req.userId);
-  }
-
-  private async setAuthCookie(res: Response, user: AuthUser): Promise<void> {
-    const token = await this.auth.signToken(user);
-    res.cookie(AUTH_COOKIE, token, {
-      ...authCookieOptions,
-      maxAge: AUTH_TTL_SECONDS * 1000,
-    });
   }
 }

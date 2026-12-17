@@ -27,7 +27,7 @@ export class UsersService {
 			if (!user) throw new UnauthorizedException();
 			if (email === user.email) {
 				email = undefined;
-			} else if (!profile.currentPassword || !await bcrypt.compare(profile.currentPassword, user.passwordHash)) {
+			} else if (!user.passwordHash || !profile.currentPassword || !await bcrypt.compare(profile.currentPassword, user.passwordHash)) {
 				throw new BadRequestException("Enter your current password to change your email");
 			}
 		}

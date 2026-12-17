@@ -64,7 +64,7 @@ export class AuthService {
     );
 
     // One message for both cases, so login can't be used to check which emails exist
-    if (!user || !valid) {
+    if (!user?.passwordHash || !valid) {
       throw new UnauthorizedException("Invalid email or password");
     }
     // Rebuilt by hand so the hash can't slip into the response
