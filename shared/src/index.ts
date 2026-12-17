@@ -114,6 +114,7 @@ export type {
 } from "./socket-events.js";
 
 export {
+	MATCH_HISTORY_SIZE,
 	AVATAR_MAX_BYTES,
 	AVATAR_MAX_PIXELS,
 	AVATAR_MIME_TYPES,
@@ -121,7 +122,14 @@ export {
 	avatarUrlSchema,
 	minimalUserSchema,
 	publicUserSchema,
-	updateProfileSchema
+	updateProfileSchema,
+	achievementRequirementOperatorSchema,
+	matchEntrySchema,
+
+	userStatsSchema,
+	userExtendedStatsSchema,
+	achievementRequirementSchema,
+	achievementSchema
 } from "./users.js"
 export type {
 	UserId,
@@ -129,7 +137,14 @@ export type {
 	MinimalUser,
 	PublicUser,
 	UpdateProfilePayload,
-	UrlQuery
+	UrlQuery,
+	AchievementRequirementOperator,
+	MatchEntry,
+
+	UserStats,
+	UserExtendedStats,
+	AchievementRequirement,
+	Achievement
 } from "./users.js"
 
 export {
@@ -170,3 +185,12 @@ export {
   parseGameInvite,
 } from "./chat.js";
 export type { ChatConversation, ChatHistoryQuery } from "./chat.js";
+
+export {
+	LEADERBOARD_SIZE,
+	leaderboardEntrySchema,
+	leaderboardSchema
+} from "./leaderboard.js"
+export type {
+	LeaderboardEntry
+} from "./leaderboard.js"

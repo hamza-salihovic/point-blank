@@ -8,6 +8,7 @@ import { HealthController } from "./health.controller";
 import { PrismaModule } from "./prisma/prisma.module";
 import { UsersModule } from "./users/users.module";
 import { GameRecorderModule } from "./game/gameRecorder.module";
+import { LeaderboardModule } from "./leaderboard/leaderboard.module";
 
 const devControllers =
   process.env.NODE_ENV === "production" ? [] : [DevController];
@@ -20,7 +21,8 @@ const devControllers =
     GameModule,
     ChatModule,
     FriendsModule,
-	GameRecorderModule
+	GameRecorderModule,
+	LeaderboardModule
   ],
   controllers: [HealthController, ...devControllers],
 })
