@@ -32,6 +32,8 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
         account = { ...account, username: body.username ?? username, email: body.email ?? email };
         return json({ id: ID, username: account.username, email: account.email });
     }
+    if (url === "/api/users/me/api-keys")
+        return json({ createdAt: null });
     if (url === "/api/users/me/avatar")
     {
         account = { ...account, avatarUrl: AVATAR_URL };

@@ -1,3 +1,6 @@
+export { apiKeyStatusSchema, issueApiKeyQuerySchema, issuedApiKeySchema } from "./api-keys.js";
+export type { ApiKeyStatus, IssueApiKeyQuery, IssuedApiKey } from "./api-keys.js";
+
 export {
   authUserSchema,
   emailSchema,

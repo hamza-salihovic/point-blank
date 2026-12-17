@@ -26,6 +26,23 @@ async function issue(cookie: string): Promise<string> {
   return res.body.key;
 }
 
+it("returns only the creation time of the session owner's active key", async () => {
+  const alice = await player("alice");
+  const bob = await player("bob");
+  const status = (cookie: string) => http().get(keys).set("Cookie", cookie)
+    .expect("Cache-Control", "no-store");
+
+  await http().get(keys).expect(401);
+  await status(alice.cookie).expect(200, { createdAt: null });
+  const key = await issue(alice.cookie);
+  await http().get(keys).set("X-API-Key", key).expect(401);
+  await status(bob.cookie).expect(200, { createdAt: null });
+  const row = await prisma.apiKey.findUniqueOrThrow({ where: { userId: alice.id } });
+  await status(alice.cookie).expect(200, { createdAt: row.createdAt.toISOString() });
+  await http().delete(keys).set("Cookie", alice.cookie).expect(204);
+  await status(alice.cookie).expect(200, { createdAt: null });
+});
+
 it("requires a session to manage only its owner's key and stores only the digest", async () => {
   await http().post(keys).expect(401);
   await http().delete(keys).expect(401);
@@ -57,6 +74,39 @@ it("keeps exactly one key when two first issuances race", async () => {
   expect(issued.map(key => createHash("sha256").update(key).digest("hex"))).toContain(rows[0].keyHash);
   const responses = await Promise.all(issued.map(key => profile(a.id, key)));
   expect(responses.map(res => res.status).sort()).toEqual([200, 401]);
+});
+
+function createOnly(cookie?: string) {
+  const req = http().post(keys + "?create=only");
+  return cookie === undefined ? req : req.set("Cookie", cookie);
+}
+
+it("creates a key with create=only but never replaces an active one", async () => {
+  await createOnly().expect(401);
+  const a = await player("alice");
+  // Two tabs that both show Create key: only one of them gets a key.
+  const tabs = await Promise.all([createOnly(a.cookie), createOnly(a.cookie)]);
+  expect(tabs.map(res => res.status).sort()).toEqual([201, 409]);
+  const [created] = tabs.filter(res => res.status === 201);
+  expect(created.headers["cache-control"]).toBe("no-store");
+  const key: string = created.body.key;
+  await profile(a.id, key).expect(200);
+  await createOnly(a.cookie).expect(409);
+  await profile(a.id, key).expect(200);
+  await http().post(keys + "?create=always").set("Cookie", a.cookie).expect(400);
+
+  await http().delete(keys).set("Cookie", a.cookie).expect(204);
+  const recreated: string = (await createOnly(a.cookie).expect(201)).body.key;
+  expect(await prisma.apiKey.count()).toBe(1);
+  await profile(a.id, recreated).expect(200);
+
+  // A plain POST still rotates.
+  const rotated = await issue(a.cookie);
+  await profile(a.id, recreated).expect(401);
+  await profile(a.id, rotated).expect(200);
+
+  await prisma.user.delete({ where: { id: a.id } });
+  await createOnly(a.cookie).expect(401);
 });
 
 function profile(id: string, key: string) {
