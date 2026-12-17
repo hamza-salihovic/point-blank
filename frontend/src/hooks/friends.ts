@@ -30,5 +30,15 @@ export const sendFriendRequest = (id: string) => friendAction("POST", `/api/frie
 export const acceptFriendRequest = (id: string) => friendAction("POST", `/api/friends/${id}/accept`);
 // Decline, cancel and remove are one endpoint: it deletes any relationship that isn't a block
 export const removeFriend = (id: string) => friendAction("DELETE", `/api/friends/${id}`);
-export const blockUser = (id: string) => friendAction("POST", `/api/friends/${id}/block`);
-export const unblockUser = (id: string) => friendAction("DELETE", `/api/friends/${id}/block`);
+
+// Blocking a non-friend generates no socket event. Refresh any open presence views.
+export const blockChanges = new EventTarget();
+
+async function changeBlock(method: "POST" | "DELETE", id: string)
+{
+    await friendAction(method, `/api/friends/${id}/block`);
+    blockChanges.dispatchEvent(new Event("change"));
+}
+
+export const blockUser = (id: string) => changeBlock("POST", id);
+export const unblockUser = (id: string) => changeBlock("DELETE", id);

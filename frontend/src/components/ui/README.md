@@ -61,8 +61,9 @@ No font file is loaded: Inter only shows when it is installed on the device. Tex
 | `sun`, `moon` | `ThemeToggle` |
 | `error`, `success`, `info` | `Alert`, one per variant |
 | `arrow-left` | "Back to Point Blank" on Privacy and Terms |
+| `online`, `in-game`, `offline` | `PresenceDot` |
 
-- Icons are drawn on a 24 × 24 grid with a 1.8 stroke, round caps and no fill. The stroke is `currentColor`, so an icon has the colour of the text around it in both themes.
+- Icons are drawn on a 24 × 24 grid with a 1.8 stroke, round caps and no fill except for the presence indicators. The stroke is `currentColor`, so an icon has the colour of the text around it in both themes.
 - The default size is `size-4`. `className` replaces it, so include a size.
 - Icons are always `aria-hidden`. A button that shows only an icon needs an `aria-label`.
 - To add one, add its path to `paths` in [`Icon.tsx`](./Icon.tsx). The `name` type follows from it.
@@ -79,6 +80,7 @@ No font file is loaded: Inter only shows when it is installed on the device. Tex
 | `EmptyState` | Placeholder for a list without entries | `title`, `description`, `action` | Not used yet |
 | `FormField` | Input with a label, and an error or a hint linked to it | `label`, `error`, `hint`, and every `<input>` prop | Login, Register, Lobby |
 | `Icon` | Decorative icon | `name` | ThemeToggle, Alert, Privacy, Terms |
+| `PresenceDot` | Green dot, amber dot or red ring with a screen reader label | `status`, optional `showLabel` for visible text | Profile, friends, chat |
 | `LoadingScreen` | Spinner with a visible label, role `status` | `label` (default "Loading…") | ProtectedRoute |
 | `Logo` | The "pointblank." wordmark | none | Landing, Login, Register, AppShell, Header |
 | `PageHeader` | Page title (`h1`) with an optional description and action | `title`, `description`, `action` | Privacy, Terms |

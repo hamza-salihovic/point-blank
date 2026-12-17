@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthContext } from "./auth/AuthContext";
 import { Profile } from "./pages/Profile";
+import { socket } from "./socket/socket";
+import { blockUser } from "./hooks/friends";
 
 const me: AuthUser = { id: "33333333-3333-4333-8333-333333333333", username: "alice", email: "alice@example.com" };
 const alice: PublicUser = { id: me.id, username: "alice", avatarUrl: null, presence: { status: "ONLINE", lastOnline: null } };
@@ -34,12 +36,23 @@ const match = (n: number, fields: Partial<MatchEntry>): MatchEntry => ({
 let bobStats = stats(0, 0);
 let bobMatches: MatchEntry[] = [];
 let friendsDown = false;
+let profileDown = false;
+let blocked = false;
 
 const keyRequest = vi.fn<(method: string) => Promise<Response>>();
 
 // Answers like the backend: a user is found by id or by username in any casing
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
 {
+    if (url === `/api/friends/${bob.id}/block`)
+    {
+        blocked = true;
+        return json({});
+    }
+    if (profileDown && url === "/api/users/bob")
+        return json({ message: "Profile unavailable" }, 500);
+    if (blocked && url === "/api/users/bob")
+        return json({ ...bob, presence: { status: "OFFLINE", lastOnline: null } });
     if (url.startsWith("/api/users/me/api-keys"))
     {
         const method = init?.method ?? "GET";
@@ -79,6 +92,8 @@ function open(handle: string)
 
 beforeEach(() =>
 {
+    profileDown = false;
+    blocked = false;
     fetchMock.mockClear();
     keyRequest.mockReset().mockImplementation(async () => json({ createdAt: null }));
     bobStats = stats(0, 0);
@@ -162,6 +177,67 @@ it("clears a failed friends refresh once the next one works", async () => {
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(screen.queryByText("Friends are down")).toBeNull();
     expect(screen.getByRole("button", { name: "Add friend" })).toBeTruthy();
+});
+
+describe("profile presence", () => {
+    it("shows an error when the initial profile lookup fails", async () => {
+        profileDown = true;
+        open("bob");
+        expect(await screen.findByText("Profile unavailable")).toBeTruthy();
+    });
+
+    it("keeps the loaded profile when a reconnect refresh fails", async () => {
+        open("bob");
+        expect(await screen.findByText("Online")).toBeTruthy();
+        profileDown = true;
+        fetchMock.mockClear();
+        await act(async () => {
+            for (const listener of socket.listeners("connect"))
+                Reflect.apply(listener, socket, []);
+        });
+        expect(fetchMock.mock.calls.some(([url]) => url === "/api/users/bob")).toBe(true);
+        expect(screen.getByRole("heading", { name: "bob" })).toBeTruthy();
+        expect(screen.queryByText("Profile unavailable")).toBeNull();
+    });
+
+    it("refreshes after blocking a non-friend without a socket event", async () => {
+        open("bob");
+        expect(await screen.findByText("Online")).toBeTruthy();
+        await act(async () => blockUser(bob.id));
+        expect(await screen.findByText("Offline")).toBeTruthy();
+        expect(screen.queryByText(/Last online/)).toBeNull();
+    });
+
+    it("updates live, hides masked timestamps and refreshes on reconnect", async () => {
+        open("bob");
+        expect(await screen.findByText("Online")).toBeTruthy();
+        const lastOnline = "2026-12-14T18:40:00.000Z";
+        function update(status: "OFFLINE" | "IN_GAME", timestamp: string | null)
+        {
+            act(() => {
+                for (const listener of socket.listeners("presence:update"))
+                    Reflect.apply(listener, socket, [{ userId: bob.id, status, lastOnline: timestamp }]);
+            });
+        }
+
+        update("IN_GAME", null);
+        expect(screen.getByText("In a game")).toBeTruthy();
+        update("OFFLINE", lastOnline);
+        expect(screen.getByText(/Last online/).querySelector("time")?.dateTime).toBe(lastOnline);
+        update("OFFLINE", null);
+        expect(screen.getByText("Offline")).toBeTruthy();
+        expect(screen.queryByText(/Last online/)).toBeNull();
+
+        act(() => {
+            for (const listener of socket.listeners("connect"))
+                Reflect.apply(listener, socket, []);
+        });
+        expect(screen.queryByText("Online")).toBeNull();
+        expect(await screen.findByText("Online")).toBeTruthy();
+        cleanup();
+        expect(socket.listeners("presence:update")).toHaveLength(0);
+        expect(socket.listeners("connect")).toHaveLength(0);
+    });
 });
 
 describe("profile API key", () => {
