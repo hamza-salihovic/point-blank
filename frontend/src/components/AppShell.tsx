@@ -36,6 +36,28 @@ export function AppShell()
 		: undefined;
 	const usernames = useUsernames(standaloneResultPlayers);
 	const { state: chat } = useChat();
+	const resultPath = useRef<string | null>(null);
+
+	// Any link, including the ones in the friends drawer, leaves the standalone result behind
+	useEffect(() =>
+	{
+		if (standaloneResult === null)
+		{
+			resultPath.current = null;
+			return;
+		}
+		if (resultPath.current === null)
+		{
+			// On any other page, App is about to move to the lobby to show the result. That move must not count as leaving it
+			if (location.pathname === "/lobby" || location.pathname.startsWith("/play/"))
+				resultPath.current = location.pathname;
+		}
+		else if (location.pathname !== resultPath.current)
+		{
+			resultPath.current = null;
+			dispatch({ type: "room_left" });
+		}
+	}, [standaloneResult, location.pathname, dispatch]);
 
 	useEffect(() =>
 	{
@@ -75,7 +97,15 @@ export function AppShell()
 					</nav>
 
 					<div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
-						{user && <p className="text-xs text-muted">{user.username}</p>}
+						{user && (
+							<NavLink
+								to={`/profile/${user.username}`}
+								onClick={clearStandaloneResult}
+								className="text-xs text-muted transition-colors hover:text-ink"
+							>
+								{user.username}
+							</NavLink>
+						)}
 						<ConnectionStatus />
 						<ThemeToggle />
 						<Button variant="secondary" size="sm" aria-expanded={socialOpen} onClick={() => setSocialOpen(!socialOpen)} className="relative">

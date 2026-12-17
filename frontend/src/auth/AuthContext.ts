@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { AuthUser, LoginPayload, RegisterPayload } from "@pointblank/shared";
+import type { AuthUser, LoginPayload, RegisterPayload, UpdateProfilePayload } from "@pointblank/shared";
 
 type AuthContextValue =
 {
@@ -8,6 +8,7 @@ type AuthContextValue =
     login: (payload: LoginPayload) => Promise<void>;
     register: (payload: RegisterPayload) => Promise<void>;
     logout: () => Promise<void>;
+    updateProfile: (payload: UpdateProfilePayload) => Promise<AuthUser>;
 };
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

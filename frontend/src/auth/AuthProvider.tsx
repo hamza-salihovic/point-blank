@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback, useRef, type ReactNode } from "react";
-import type { AuthUser, LoginPayload, RegisterPayload } from "@pointblank/shared";
+import type { AuthUser, LoginPayload, RegisterPayload, UpdateProfilePayload } from "@pointblank/shared";
 import { AuthContext } from "./AuthContext";
 import { fetchMe } from "../hooks/fetchMe";
 import { loginUser } from "../hooks/loginUser";
 import { registerUser } from "../hooks/registerUser";
 import { logoutUser } from "../hooks/logoutUser";
+import { updateProfile as sendProfile } from "../hooks/profile";
 
 export function AuthProvider({ children }: { children: ReactNode })
 {
@@ -41,6 +42,13 @@ export function AuthProvider({ children }: { children: ReactNode })
         setUser(me);
         setLoading(false);
     }
+    async function updateProfile(payload: UpdateProfilePayload)
+    {
+        const me = await sendProfile(payload);
+        // Logging out while the request was running must not bring the user back
+        setUser((current) => current?.id === me.id ? me : current);
+        return me;
+    }
     const logout = useCallback(async () =>
     {
         try
@@ -59,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode })
     }, []);
 
     return (
-        <AuthContext value={{ user, loading, login, register, logout }}>
+        <AuthContext value={{ user, loading, login, register, logout, updateProfile }}>
             {children}
         </AuthContext>
     );
