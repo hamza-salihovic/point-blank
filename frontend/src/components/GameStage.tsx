@@ -60,6 +60,8 @@ export function GameStage({
     onUnavailable,
 }: GameStageProps)
 {
+    const [firstId, secondId] = state.players;
+    const opponentName = usernames[playerId === firstId ? secondId : firstId] ?? "Your opponent";
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const controllerRef = useRef<SceneController | null>(null);
     const fpsRef = useRef<HTMLSpanElement>(null);
@@ -131,10 +133,11 @@ export function GameStage({
             updateLog,
             syncRevision,
             opponentAway,
+            opponentName,
             turnEndsAt: clockPaused ? null : turnEndsAt,
             localPlayerId: playerId,
         });
-    }, [matchId, state, matchEnded, updateLog, syncRevision, opponentAway, turnEndsAt, clockPaused, playerId]);
+    }, [matchId, state, matchEnded, updateLog, syncRevision, opponentAway, opponentName, turnEndsAt, clockPaused, playerId]);
 
     return (
         <div className="relative h-full min-h-0 overflow-hidden bg-surface">

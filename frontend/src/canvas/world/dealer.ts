@@ -12,6 +12,8 @@ export type Dealer = {
 	params: DealerParams;
 	/** Greys the orb and swaps its label while the opponent is disconnected. */
 	setAway(away: boolean, instant?: boolean): void;
+	/** Replaces the default label with the opponent's name. */
+	setName(name: string): void;
 	/** Flashes the dealer red for `seconds` when a live shell hits the opponent. */
 	hit(seconds: number): void;
 	update(dt: number): boolean;
@@ -60,6 +62,7 @@ export function createDealer(ctx: SceneContext, positions: ScenePositions = POSI
 		bobAmplitude: 0.04,
 	};
 
+	let name = "DEALER";
 	let spin = 0;
 	let bob = 0;
 	let isAway = false;
@@ -89,9 +92,13 @@ export function createDealer(ctx: SceneContext, positions: ScenePositions = POSI
 				awayElapsed = 0;
 			}
 			updateLabel(label, {
-				text: away ? "PLAYER DISCONNECTED" : "DEALER",
+				text: away ? "PLAYER DISCONNECTED" : name,
 				background: away ? "rgba(70, 24, 24, 0.85)" : "rgba(20, 16, 14, 0.85)",
 			});
+		},
+		setName(next: string): void {
+			name = next;
+			if (!isAway) updateLabel(label, { text: name });
 		},
 		hit(seconds: number): void {
 			hitDuration = seconds;

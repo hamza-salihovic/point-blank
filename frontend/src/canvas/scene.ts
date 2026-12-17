@@ -50,6 +50,7 @@ export type GameScene = {
 	shot(shooter: Side, target: Side, shell: Shell): Promise<void>;
 	roundEnd(winner: Side, matchOver: boolean): Promise<void>;
 	setOpponentAway(away: boolean): void;
+	setOpponentName(name: string): void;
 	/** 0..1 health; adds vertex jitter as health drops. */
 	setHealth(health: number): void;
 	/** Visual turn urgency, 0..1. */
@@ -147,6 +148,10 @@ export function createScene(canvas: HTMLCanvasElement, { onFps, onShotFired, max
 			overlay.result(winner === "self", matchOver, params.roundEnd, params.fade, animation)),
 		setOpponentAway: (away) => {
 			dealer.setAway(away);
+			ctx.invalidate();
+		},
+		setOpponentName: (name) => {
+			dealer.setName(name);
 			ctx.invalidate();
 		},
 		setHealth(health: number): void {

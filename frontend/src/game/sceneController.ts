@@ -12,6 +12,7 @@ type SceneInput = {
     updateLog: readonly GameUpdateBatch[];
     syncRevision: number;
     opponentAway: boolean;
+    opponentName: string;
     turnEndsAt: number | null;
     localPlayerId: string;
 };
@@ -43,6 +44,7 @@ export function createSceneController({ scene, onResultReady, onAnimatingChange 
     let processed = 0;
     let syncRevisionSeen = 0;
     let lastAway = false;
+    let lastName: string | null = null;
     let healthSeen: number | null = null;
     let deadlineSeen: number | null = null;
     let urgencyTimer: ReturnType<typeof setInterval> | null = null;
@@ -204,6 +206,8 @@ export function createSceneController({ scene, onResultReady, onAnimatingChange 
         currentMatchId = input.matchId;
         syncRevisionSeen = input.syncRevision;
         lastAway = input.opponentAway;
+        lastName = input.opponentName;
+        scene.setOpponentName(input.opponentName);
         setHealth(input);
         setDeadline(input.turnEndsAt);
 
@@ -262,6 +266,12 @@ export function createSceneController({ scene, onResultReady, onAnimatingChange 
         {
             lastAway = input.opponentAway;
             scene.setOpponentAway(input.opponentAway);
+        }
+
+        if (input.opponentName !== lastName)
+        {
+            lastName = input.opponentName;
+            scene.setOpponentName(input.opponentName);
         }
 
         setHealth(input);
