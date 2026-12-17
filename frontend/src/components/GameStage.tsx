@@ -9,6 +9,8 @@ import { createScene, type GameScene } from "../canvas/scene";
 import type { GameUpdateBatch } from "../game/GameState";
 import { createSceneController, type SceneController } from "../game/sceneController";
 import { GameHud } from "./GameHud";
+import fireBlankUrl from "../assets/audio/fireBlank.mp3?url";
+import fireLiveUrl from "../assets/audio/fireLive.mp3?url";
 
 // Slow mode: wait for the scene's animations to finish before shooting. False allows shooting immediately.
 const WAIT_FOR_ANIMATIONS = true;
@@ -81,6 +83,12 @@ export function GameStage({
         {
             scene = createScene(canvas, {
                 gui: false,
+                onShotFired: (shell) => {
+                    const url = shell === "live" ? fireLiveUrl : fireBlankUrl;
+                    const audio = new Audio(url);
+                    audio.volume = 0.1;
+                    void audio.play().catch(() => {});
+                },
                 onFps: (value) => {
                     if (fpsRef.current !== null)
                         fpsRef.current.textContent = `fps: ${value}`;

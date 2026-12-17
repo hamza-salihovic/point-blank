@@ -17,7 +17,7 @@ import { whenLoaded } from "./engine/3dSpawn";
 /** Who a shot belongs to. React maps player ids to a side; the scene never sees ids. */
 export type { Side } from "./world/shotgun";
 
-type SceneOptions = { onFps: (fps: number) => void; maxFps?: number; renderScale?: number; gui?: boolean };
+type SceneOptions = { onFps: (fps: number) => void; onShotFired?: (shell: Shell) => void; maxFps?: number; renderScale?: number; gui?: boolean };
 
 /** Durations, in seconds, that the lil-gui exposes so the animations can be tuned. */
 export type SceneTimings = {
@@ -63,7 +63,7 @@ export type GameScene = {
  * Each animation lives in the module that owns what it moves; this file only wires match events to
  * them and advances the clock.
  */
-export function createScene(canvas: HTMLCanvasElement, { onFps, maxFps, renderScale, gui: showGui = true }: SceneOptions): GameScene {
+export function createScene(canvas: HTMLCanvasElement, { onFps, onShotFired, maxFps, renderScale, gui: showGui = true }: SceneOptions): GameScene {
 	const previousRenderScale = psxSettings.renderScale;
 	const baseJitter = psxSettings.jitter;
 	if (renderScale !== undefined) psxSettings.renderScale = renderScale;
@@ -86,7 +86,7 @@ export function createScene(canvas: HTMLCanvasElement, { onFps, maxFps, renderSc
 	const timeline = createTimeline();
 	const overlay = createOverlay(ctx, timeline);
 	const loadout = createLoadout(ctx, POSITIONS);
-	const shots = createShots(ctx, shotgun, dealer, overlay, params);
+	const shots = createShots(ctx, shotgun, dealer, overlay, params, onShotFired ?? (() => {}));
 
 	// Cancels queued work and puts the screen back to a neutral state, so a snap cannot land under a
 	// half-finished animation or a hidden gun.
