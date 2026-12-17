@@ -24,6 +24,8 @@ export type ChatState =
     unread: string[];
     // A Challenge from asking for the room until the server delivers or refuses the invite message
     invite: ChatInvite | null;
+    // The open thread's partner is typing right now
+    partnerTyping: boolean;
 };
 
 export const initialChatState: ChatState =
@@ -35,6 +37,7 @@ export const initialChatState: ChatState =
     error: null,
     unread: [],
     invite: null,
+    partnerTyping: false,
 };
 
 export type ChatAction =
@@ -52,7 +55,12 @@ export type ChatAction =
     // The newest page again after a reconnect, newest first: the server doesn't resend what was missed
     | { type: "history_merged"; threadId: string; page: ChatMessagePayload[] }
     // A blocked user's messages are no longer wanted, read or not
-    | { type: "unread_cleared"; partnerId: string };
+    | { type: "unread_cleared"; partnerId: string }
+    // A chat:typing pulse from partnerId, and its timer running out
+    | { type: "typing_started"; partnerId: string }
+    | { type: "typing_stopped" }
+    // A chat:read receipt: these messages of mine were read at readAt
+    | { type: "messages_read"; messageIds: string[]; readAt: string };
 
 // The server's order: messages can share a timestamp, so the id breaks the tie
 function compareMessages(a: ChatMessagePayload, b: ChatMessagePayload): number
@@ -79,6 +87,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState
                 hasOlder: false,
                 error: null,
                 unread: state.unread.filter((id) => id !== action.partnerId),
+                partnerTyping: false,
             };
         case "thread_closed":
             return {
@@ -88,6 +97,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState
                 messages: [],
                 hasOlder: false,
                 error: null,
+                partnerTyping: false,
             };
         case "history_merged":
         {
@@ -104,12 +114,19 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState
             const kept = oldest !== null && !known.has(oldest.id)
                 ? state.messages.filter((m) => compareMessages(m, oldest) > 0)
                 : state.messages;
-            if (missed.length === 0 && state.error === null && hasOlder === state.hasOlder)
+            // A receipt missed while offline: the page's readAt also goes onto messages already shown
+            const refreshed = kept.map((m) =>
+            {
+                const readAt = m.readAt ?? action.page.find((p) => p.id === m.id)?.readAt;
+                return readAt === m.readAt ? m : { ...m, readAt };
+            });
+            const readChanged = refreshed.some((m, i) => m !== kept[i]);
+            if (missed.length === 0 && !readChanged && state.error === null && hasOlder === state.hasOlder)
                 return (state);
             // Missed messages can be older than ones that arrived live after the reconnect
             return {
                 ...state,
-                messages: inOrder([...kept, ...missed]),
+                messages: inOrder([...refreshed, ...missed]),
                 hasOlder,
                 error: null,
             };
@@ -132,10 +149,16 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState
         case "message_received":
         {
             const { message, myId } = action;
+            const partnerId = message.senderUserId === myId ? message.recipientUserId : message.senderUserId;
+            if (message.system !== undefined)
+            {
+                if (partnerId !== state.openPartnerId || state.messages.some((m) => m.id === message.id))
+                    return (state);
+                return { ...state, messages: inOrder([...state.messages, message]) };
+            }
             // The server stored and delivered my invite: nothing left to track, even if a refusal meant for another message got there first
             if (state.invite !== null && state.invite.status !== "creating" && message.senderUserId === myId && message.recipientUserId === state.invite.partner.id && parseGameInvite(message.content) === state.invite.roomId)
                 return (chatReducer({ ...state, invite: null }, action));
-            const partnerId = message.senderUserId === myId ? message.recipientUserId : message.senderUserId;
             if (partnerId === state.openPartnerId)
             {
                 if (state.messages.some((m) => m.id === message.id))
@@ -145,6 +168,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState
                     messages: inOrder([...state.messages, message]),
                     // My own message got through, so an earlier refusal no longer applies
                     error: message.senderUserId === myId ? null : state.error,
+                    partnerTyping: message.senderUserId === myId ? state.partnerTyping : false,
                 };
             }
             if (message.senderUserId === myId || state.unread.includes(partnerId))
@@ -191,6 +215,24 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState
                 ...state,
                 unread: state.unread.filter((id) => id !== action.partnerId),
             };
+        case "typing_started":
+            // Only the open thread shows typing
+            if (action.partnerId !== state.openPartnerId || state.partnerTyping)
+                return (state);
+            return { ...state, partnerTyping: true };
+        case "typing_stopped":
+            if (!state.partnerTyping)
+                return (state);
+            return { ...state, partnerTyping: false };
+        case "messages_read":
+        {
+            if (!state.messages.some((m) => action.messageIds.includes(m.id) && m.readAt === undefined))
+                return (state);
+            return {
+                ...state,
+                messages: state.messages.map((m) => action.messageIds.includes(m.id) && m.readAt === undefined ? { ...m, readAt: action.readAt } : m),
+            };
+        }
         case "reset":
             return (initialChatState);
     }
