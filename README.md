@@ -2,8 +2,8 @@
 
 # ft_transcendence — Point Blank
 
-> **Project Status:** 🚧 **Phase 0 — Walking skeleton**  
-> The Docker stack, Prisma schema, seed users, shared game/socket contracts, and the backend auth API (register, login, logout, `/me` with an HttpOnly JWT cookie) are in the repo. The game loop, login UI, 3D scene, and chat are not built yet.
+> **Project Status:** ✅ **Ready for evaluation**  
+> All features are in the repo. Module total: **24 raw points** — **20 points fully done** and **4 points partially done**; bonus capped at +5, so the final score is **19 points**.
 
 ---
 
@@ -20,12 +20,14 @@ Two players sit across from each other with a publicly known mix of live and bla
 
 Presented in a dark, industrial, PS1-era low-poly 3D aesthetic. Items/charges may come later; v1 is the core shotgun loop. Full rules live in the [Forgejo wiki — Point Blank Game Mechanics](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Point-Blank-Mechanics).
 
-### Planned Key Features
-* [ ] **Core Game Loop (v1):** 2-player turn-based matches, public shell counts, hidden order, HP damage, best-of-N rounds.
-* [ ] **Single-Player vs. AI:** Playable mode against a probability-based AI opponent (uses public counts only).
-* [ ] **3D Tabletop Scene:** Low-poly Three.js environment with PS1 dithering shaders.
-* [ ] **Real-Time Multiplayer:** Live 1v1 matches over WebSockets with reconnection support.
-* [ ] **User & Social System:** Authentication, profiles, avatars, friends list, real-time chat, and match history.
+### Key Features
+* [x] **Core Game Loop (v1):** 2-player turn-based matches, public shell counts, hidden order, HP damage, best-of-N rounds.
+* [x] **Single-Player vs. AI:** Playable mode against a probability-based AI opponent (uses public counts only).
+* [x] **3D Tabletop Scene:** Low-poly Three.js environment with PS1 dithering shaders.
+* [x] **Real-Time Multiplayer:** Live 1v1 matches over WebSockets with reconnection support.
+* [x] **User & Social System:** Authentication, profiles, avatars, friends list, real-time chat, and match history.
+* [x] **Statistics, Leaderboards & Achievements:** Match history, player stats, leaderboards, and achievements.
+* [x] **Public API:** Five key-authenticated operations with rate limiting and Swagger docs.
 * [x] **Mandatory Legal Pages:** Accessible Privacy Policy and Terms of Service pages.
 
 ---
@@ -168,7 +170,7 @@ curl -ksS -o /dev/null -w '%{http_code}\n' -H "X-API-Key: $KEY" "$V1/friends"
 ```text
 ft_transcendence/
 ├── frontend/          # React (Vite) + TypeScript + Tailwind CSS
-├── backend/           # NestJS + Prisma 7 (auth, users, game, chat, friends)
+├── backend/           # NestJS + Prisma 7 (auth, users, game, chat, friends, presence, leaderboard, public API)
 ├── shared/            # Zod contracts for game state and socket events
 ├── proxy/             # Caddy configuration and startup script
 ├── .forgejo/          # Issue templates and CI workflows
@@ -186,13 +188,13 @@ ft_transcendence/
 
 > **5-Person Team Note:** Members hold dual roles (combining a management/lead role with active Developer responsibilities).
 
-| Login | Assigned Role(s) |
-| --- | --- |
-| **hasaliho** | Not assigned |
-| **vpoka** | Not assigned |
-| **johuber** | Not assigned |
-| **kmashkoo** | Not assigned |
-| **kmautner** | Not assigned |
+| Login | Assigned Role(s) | Internal Title |
+| --- | --- | --- |
+| **hasaliho** | Technical Architect | Lufthamza |
+| **vpoka** | Scrum Master | ViktorGPT |
+| **johuber** | Product Owner | Overworked |
+| **kmashkoo** | Developer | Dj Khaled |
+| **kmautner** | Developer | Der Brötler |
 
 ---
 
@@ -210,16 +212,16 @@ ft_transcendence/
 
 | Layer | Technology | Status | Why We Chose It |
 | --- | --- | --- | --- |
-| **Frontend** | React (Vite) + TypeScript | In the repo | Unified language with the backend; pairs with React Three Fiber later. |
+| **Frontend** | React (Vite) + TypeScript | In the repo | Unified language with the backend; renders the Three.js game scene. |
 | **Styling** | Tailwind CSS | In the repo | Utility styling for the UI. |
-| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, `friends`, and `presence` exist. Health, the dev user list, auth (`/api/auth/register`, `login`, `logout`, `session`, `me`), profile updates (`PATCH /api/users/me`, include `currentPassword` when changing email), avatar uploads (`POST /api/users/me/avatar`, PNG/JPG/WEBP up to 2 MiB and 16 megapixels, each side 2–16384 px, static images only, saved as WebP up to 512 px, five attempts per minute per user), direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`), and real-time user presence (`presence:update` plus presence on user/friend/chat responses) are implemented. |
+| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, `friends`, `presence`, `leaderboard` and `public-api` exist. Health, auth (`/api/auth/register`, `login`, `logout`, `session`, `me`), profile updates (`PATCH /api/users/me`, include `currentPassword` when changing email), avatar uploads (`POST /api/users/me/avatar`, PNG/JPG/WEBP up to 2 MiB and 16 megapixels, each side 2–16384 px, static images only, saved as WebP up to 512 px, five attempts per minute per user), direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`), real-time user presence (`presence:update` plus presence on user/friend/chat responses), stats, match history, leaderboards, achievements and the public API are implemented. |
 | **Database & ORM** | PostgreSQL + Prisma 7 | In the repo | Schema, initial migration, and seed run on startup. |
 | **Validation** | Zod | In the repo | Shared game-state and socket-event contracts in `shared/`. |
 | **Auth** | bcrypt + JWT (`@nestjs/jwt`) | In the repo | Passwords are hashed with bcrypt. An `HttpOnly`, `Secure`, `SameSite=Lax` cookie holds the JWT. On page load, `GET /api/auth/session` returns the user or 204 for a guest. The protected `/api/auth/me` route still requires a valid session. |
 | **Testing** | Vitest + Supertest | In the repo | Unit tests, Socket.IO gateway tests with real clients, and e2e tests against a real Postgres test database. |
 | **HTTPS** | Caddy | In the repo | Terminates TLS for `localhost` and `PUBLIC_HOST` on container port 443 and proxies `/api` and `/socket.io` to Nest. |
-| **3D Graphics** | Three.js (`@react-three/fiber`) | Not started | Low-poly tabletop and PS1 shaders. |
-| **Real-Time** | Socket.io | In progress | `GameGateway` with lobby rooms; a full room starts a match on the real `GameEngine` (#18) using ordered `game:updates` batches and `game:snapshot` on reconnect, and leaving mid-match forfeits via a `match_end` update (#19). `game:shoot` plays a best of 3 with immediate round progression and alternating round openers (#56). The server enforces a turn clock and a cumulative away budget per player, with automatic timeout shots and forfeits (#78). Only logged-in users connect: the handshake checks the session cookie (#41). Event names and payloads are defined in `shared/`. |
+| **3D Graphics** | Three.js | In the repo | Low-poly tabletop, PS1 shaders, GLTF models, Rapier physics. |
+| **Real-Time** | Socket.io | In the repo | `GameGateway` with lobby rooms; a full room starts a match on the real `GameEngine` (#18) using ordered `game:updates` batches and `game:snapshot` on reconnect, and leaving mid-match forfeits via a `match_end` update (#19). `game:shoot` plays a best of 3 with immediate round progression and alternating round openers (#56). The server enforces a turn clock and a cumulative away budget per player, with automatic timeout shots and forfeits (#78). Only logged-in users connect: the handshake checks the session cookie (#41). Event names and payloads are defined in `shared/`. |
 
 ---
 
@@ -238,51 +240,54 @@ The schema lives in `backend/prisma/schema.prisma`. On startup the backend appli
 
 ## Features List
 
-*(🚧 **TODO:** Fill in as features are completed and assign the respective team member logins.)*
-
 | Feature | Status | Assigned Member(s) | Description |
 | --- | --- | --- | --- |
-| Core Game Logic Prototype | ⏳ Planned | Not assigned | Hidden shell order, public counts, HP damage, self/opponent targeting (see wiki). |
-| Authentication & Users | 🚧 In progress | hasaliho | Backend sign up, login (bcrypt), logout, and `/me` with an HttpOnly JWT cookie are done (#21). Sockets authenticate with the same cookie (#41). Login UI (#29), profiles and avatars (#30) are next. |
-| 3D Tabletop UI | ⏳ Planned | Not assigned | Three.js scene and PS1 post-processing shaders. |
-| Multiplayer & WebSockets | 🚧 In progress | hasaliho | Lobby rooms, match start when a room fills, forfeit and room close on leave (#19); `game:shoot` through a match to the end (#56); each turn has a 45 s clock, and each player 30 s of away time per match across all drops (#25, #78). Players are their session's user, with one seat per user across tabs (#41). Next: the real engine (#18), matchmaking (#24). |
-| AI Opponent | ⏳ Planned | Not assigned | Single-player AI opponent logic. |
-| Chat & Friends System | 🚧 In progress | hasaliho (chat), kmautner (friends), vpoka (presence) | Direct messaging backend done (#33); friend list (#22) done; real-time user presence tracking backend done (#34). |
-| Public API | ✅ Done | vpoka | Five key-authenticated operations, rate limiting and [Swagger demo](#public-api-demo-99) (#99). |
+| Core Game Logic | ✅ Done | vpoka | Hidden shell order, public counts, HP damage, self/opponent targeting, best-of-3 rounds (see wiki). |
+| Authentication & Users | ✅ Done | hasaliho, kmashkoo | Sign up, login (bcrypt), logout, `/me` with an HttpOnly JWT cookie (#21); sockets authenticate with the same cookie (#41); login/register UI (#29); profile editing and avatar upload (#30); profile page (#103). |
+| 3D Tabletop UI | ✅ Done | kmashkoo (rendering), kmautner (3D models) | Three.js scene, PS1 post-processing shaders, GLTF models and Rapier physics. |
+| Multiplayer & WebSockets | ✅ Done | hasaliho, johuber | Lobby rooms, match start when a room fills, forfeit and room close on leave (#19); `game:shoot` through a match to the end (#56); 45 s turn clock and 30 s away time per match across drops (#25, #78); reconnect snapshot; one seat per user across tabs (#41). |
+| AI Opponent | ✅ Done | vpoka | Five difficulties (`easy`, `normal`, `hard`, `gambler`, `clueless`) with human-like pacing. |
+| Chat & Friends System | ✅ Done | hasaliho (chat), kmautner (friends), johuber (ui/ux), vpoka (presence) | Direct messages with persisted history (#33, #35); friends list, requests and blocking (#22); chat & friends drawer with game invites; presence tracking backend (#34). |
+| Public API | ✅ Done | hasaliho | Five key-authenticated operations, rate limiting and [Swagger docs](#public-api-demo-99) (#99). |
+| Stat tracking & leaderboards | ✅ Done | kmautner, johuber | Match persistence, user stats, match history, leaderboards and achievements. |
 | Privacy Policy & ToS | ✅ Done | johuber | Mandatory accessible legal pages. |
 
 ---
 
-## Modules (Target Roadmap)
+## Modules
 
-*(🚧 **TODO:** Confirm final modules during development. Minimum required: **14 points** | Max bonus: **+5 points**.)*
+Major = 2 pts, Minor = 1 pt. Minimum required: **14 points**; extra points count as bonus up to **+5**.
+
+**20 points are fully done; 4 points are partially done. Raw total: 24 points, final score capped at 19.**
 
 | Category | Module Name | Type | Points | Status | Assigned Member(s) | Implementation Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Web** | Frontend + Backend Frameworks | Major | 2 | 🚧 Scaffolded | All | React (Vite) + NestJS apps are running. No product screens yet. |
-| **Web** | Real-time features (WebSockets) | Major | 2 | 🚧 In progress | `[TODO]` | Socket.io gateway with lobby rooms, match start and forfeit; payloads validated with shared Zod contracts in both directions (#19). Sockets authenticate with the session cookie (#41). |
-| **Web** | User interaction (Chat, Profiles, Friends) | Major | 2 | ⏳ Planned | `[TODO]` | Direct chat, profiles, friend list |
-| **Web** | Use an ORM for the database | Minor | 1 | 🚧 Scaffolded | `[TODO]` | Prisma 7, PostgreSQL, migration, and seed. |
-| **Web** | Public API | Major | 2 | ✅ Done | hasaliho | Five operations behind a hashed API key, a shared limit per account and Swagger docs ([demo](#public-api-demo-99), #99). |
-| **Gaming** | Complete web-based game | Major | 2 | ⏳ Planned | `[TODO]` | *Point Blank* 1v1 tabletop game |
-| **Gaming** | Remote players | Major | 2 | ⏳ Planned | `[TODO]` | Live 1v1 across separate computers + reconnect |
-| **Gaming** | Advanced 3D graphics | Major | 2 | ⏳ Planned | `[TODO]` | Three.js + PS1 dithering shaders |
-| **AI** | AI Opponent for games | Major | 2 | ⏳ Planned | `[TODO]` | Single-player probability AI |
-| **User Mgmt** | Standard user management | Major | 2 | 🚧 In progress | `[TODO]` | Profile updates, avatars, online status (#34 backend done) |
-| **User Mgmt** | Game statistics & match history | Minor | 1 | ⏳ Planned | `[TODO]` | Wins/losses, match logs, leaderboard |
-| **TOTAL** | **Target Points** |  | **20 pts** | *(14 Req + 5 Bonus, 1 spare)* |  |  |
+| **Web** | Frontend + Backend Frameworks | Major | 2 | ✅ Done | All | React (Vite) + NestJS apps. |
+| **Web** | Real-time features (WebSockets) | Major | 2 | ✅ Done | kmashkoo, johuber | Socket.io gateways with lobby rooms, match start, forfeit and presence; shared Zod event contracts; cookie-authenticated handshake (#19, #41). |
+| **Web** | User interaction (Chat, Profiles, Friends) | Major | 2 | ✅ Done | kmautner, kmashkoo, johuber | Direct chat with history, profile page, friend requests, friend list and blocking. |
+| **Web** | Public API | Major | 2 | ✅ Done | hasaliho | Five operations (GET/PUT/POST/DELETE) behind a hashed API key, shared 60 req/min limit and Swagger docs ([demo](#public-api-demo-99), #99). |
+| **Web** | Use an ORM for the database | Minor | 1 | ✅ Done | kmautner | Prisma 7, PostgreSQL, migration, and seed. |
+| **Web** | Custom design system | Minor | 1 | ✅ Done | hasaliho, kmashkoo | Color tokens, typography, hand-drawn icons and 11 reusable components. |
+| **Gaming** | Complete web-based game | Major | 2 | ✅ Done | kmashkoo, vpoka | *Point Blank* 1v1 tabletop game. |
+| **Gaming** | Remote players | Major | 2 | ✅ Done | hasaliho | Live 1v1 across separate computers + reconnect, turn clock and away budget. |
+| **Gaming** | Advanced 3D graphics | Major | 2 | ✅ Done | kmashkoo, kmautner | Three.js scene, PS1 shaders, GLTF models and Rapier physics. |
+| **Gaming** | Gamification | Minor | 1 | ✅ Done | kmashkoo, kmautner, johuber | Achievements page, leaderboards and stats progression. |
+| **AI** | AI Opponent for games | Major | 2 | ✅ Done | vpoka | Single-player probability AI with five difficulties. |
+| **User Mgmt** | Game statistics & match history | Minor | 1 | ✅ Done | kmautner | Wins/losses, match logs, profile match history, leaderboard. |
+| **Gaming** | Advanced chat | Minor | 1 | 🟡 Partially done | hasaliho, johuber | Blocking, game invites from chat, profile links and persisted history done; typing indicators and read receipts not in the UI yet. |
+| **Gaming** | Game customization | Minor | 1 | 🟡 Partially done | vpoka | Engine accepts `startingHp`, `maxRounds`, `minShells` and `maxShells`; no user-facing controls yet. |
+| **User Mgmt** | Standard user management | Major | 2 | 🟡 Partially done | hasaliho | Profile updates, avatar upload and profile page done; online status backend done but not displayed in the UI yet. |
+| **TOTAL** | **Raw points** |  | **24 pts** | *(20 done + 4 partial; final score capped at 19)* |  |  |
 
 ---
 
 ## Individual Contributions
 
-*(🚧 **TODO:** Document each team member's specific features, modules, and technical challenges overcome as the project progresses.)*
-
-* **hasaliho:** `[TODO]`
-* **vpoka:** `[TODO]`
-* **johuber:** `[TODO]`
-* **kmashkoo:** `[TODO]`
-* **kmautner:** `[TODO]`
+* **hasaliho:** Docker/CI and repo setup; authentication and sessions; lobby/game wiring, turn clock and away budget; direct chat backend; profile editing/avatar backend; design system; public API; throttling and fixes.
+* **vpoka:** Core game engine and gateway integration; AI opponent; presence tracking backend; friends service concurrency fixes; game event bus; dependency upgrades.
+* **johuber:** Privacy Policy/Terms pages; lobby page; 2D game HUD; socket state store; chat & friends drawer; leaderboard page; match result handling.
+* **kmashkoo:** Three.js/PS1 scene and physics; playable game demo and audio; frontend styling and app shell; login/register UI; profile page; achievements page; bug fixes.
+* **kmautner:** 3D models (shotgun, shells, table); database setup and Prisma schema; users API; friends API; match persistence and logs; initial leaderboard backend; dev endpoint removal; README updates.
 
 ---
 
@@ -294,7 +299,7 @@ The schema lives in `backend/prisma/schema.prisma`. On startup the backend appli
 * [TypeScript Handbook](https://www.typescriptlang.org/docs/)
 * [React Documentation](https://react.dev/)
 * [NestJS Documentation](https://docs.nestjs.com/)
-* [Three.js](https://threejs.org/docs/) & [React Three Fiber](https://r3f.docs.pmnd.rs/)
+* [Three.js](https://threejs.org/docs/) & [Rapier physics](https://rapier.rs/docs/)
 * [Prisma ORM](https://www.prisma.io/docs)
 
 ### AI Usage Disclosure
