@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { INestApplication } from "@nestjs/common";
 import { CHAT_CONVERSATION_CAP, CHAT_RATE_LIMIT, CHAT_RETENTION_DAYS } from "@pointblank/shared";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatCleanup } from "../src/chat/chat-cleanup";
+import { READ_RATE_LIMIT, TYPING_RATE_LIMIT } from "../src/chat/chat-rate-limit";
 import { PrismaService } from "../src/prisma/prisma.service";
 import { createTestApp, resetDatabase } from "./app";
 import { chatHarness, type User } from "./chat-helpers";
-import { listen, settle } from "./socket-client";
+import { listen, settle, type TestPlayer } from "./socket-client";
 
 // What the chat keeps and how fast it lets you send (#33), with the real limits
 
@@ -30,6 +31,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   disconnectAll();
 });
 
@@ -101,6 +103,75 @@ describe("send rate", () => {
     await settle();
 
     expect(await prisma.chatMessage.count(), "messages stored").toBe(0);
+  });
+});
+
+// Only Date is faked: the limit windows move when the test says so, sockets keep real timers
+describe("typing and receipt rates", () => {
+  function seen(player: TestPlayer, event: string): number {
+    return player.received.filter((r) => r.event === event).length;
+  }
+
+  it("drops typing past its limit across the user's tabs, leaves their receipts and DMs alone, and recovers", async () => {
+    const alice = await user("alice");
+    const bob = await user("bob");
+    const aliceTab = await tab(alice);
+    const aliceOtherTab = await tab(alice);
+    const bobTab = await tab(bob);
+    const unread = await send(bobTab, alice, "unread");
+    vi.useFakeTimers({ toFake: ["Date"] });
+
+    for (let i = 0; i <= TYPING_RATE_LIMIT.messages; i++) {
+      (i % 2 === 0 ? aliceTab : aliceOtherTab).emit("chat:typing", { recipientUserId: bob.id });
+    }
+    await settle();
+    expect(seen(bobTab, "chat:typing"), "typing pulses relayed").toBe(TYPING_RATE_LIMIT.messages);
+
+    const receipt = await aliceTab.send<{ messageIds: string[] }>(
+      "chat:read",
+      { senderUserId: bob.id, messageIds: [unread.id] },
+      "chat:read",
+    );
+    expect(receipt.messageIds, "alice's receipt").toEqual([unread.id]);
+    expect((await send(aliceTab, bob, "still sending")).content, "alice's DM").toBe("still sending");
+
+    vi.setSystemTime(Date.now() + TYPING_RATE_LIMIT.windowMs);
+    const typing = bobTab.next("chat:typing");
+    aliceTab.emit("chat:typing", { recipientUserId: bob.id });
+    expect(await typing, "typing after the window").toEqual({ senderUserId: alice.id });
+  });
+
+  it("drops receipts past their limit across the user's tabs, leaves their typing and DMs alone, and recovers", async () => {
+    const alice = await user("alice");
+    const bob = await user("bob");
+    const aliceTab = await tab(alice);
+    const bobTab = await tab(bob);
+    const bobOtherTab = await tab(bob);
+    const first = await send(aliceTab, bob, "first");
+    vi.useFakeTimers({ toFake: ["Date"] });
+
+    // Only the first one changes anything, but every one counts
+    for (let i = 0; i < READ_RATE_LIMIT.messages; i++) {
+      (i % 2 === 0 ? bobTab : bobOtherTab).emit("chat:read", { senderUserId: alice.id, messageIds: [first.id] });
+    }
+    const second = await send(aliceTab, bob, "second");
+    bobTab.emit("chat:read", { senderUserId: alice.id, messageIds: [second.id] });
+
+    const typing = aliceTab.next("chat:typing");
+    bobTab.emit("chat:typing", { recipientUserId: alice.id });
+    expect(await typing, "bob's typing").toEqual({ senderUserId: bob.id });
+    expect((await send(bobTab, alice, "still sending")).content, "bob's DM").toBe("still sending");
+    await settle();
+    expect(seen(aliceTab, "chat:read"), "receipts relayed").toBe(1);
+    expect((await prisma.chatMessage.findUniqueOrThrow({ where: { id: second.id } })).readAt, "second").toBeNull();
+
+    vi.setSystemTime(Date.now() + READ_RATE_LIMIT.windowMs);
+    const receipt = await bobTab.send<{ messageIds: string[] }>(
+      "chat:read",
+      { senderUserId: alice.id, messageIds: [second.id] },
+      "chat:read",
+    );
+    expect(receipt.messageIds, "receipt after the window").toEqual([second.id]);
   });
 });
 

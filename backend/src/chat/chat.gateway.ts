@@ -11,9 +11,15 @@ import {
 import {
   chatErrorSchema,
   chatMessageSchema,
+  chatReadSchema,
+  chatReceiptSchema,
   chatSendSchema,
+  chatTypingNoticeSchema,
+  chatTypingSchema,
   type ChatMessagePayload,
+  type ChatReadPayload,
   type ChatSendPayload,
+  type ChatTypingPayload,
 } from "@pointblank/shared";
 import { Server, Socket } from "socket.io";
 import { SocketAuth } from "../auth/socket-auth";
@@ -63,9 +69,37 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection {
       throw error;
     }
 
+    this.deliver(message);
+  }
+
+  deliver(message: ChatMessagePayload): void {
     this.server
-      .to([userChannel(senderId), userChannel(data.recipientUserId)])
+      .to([userChannel(message.senderUserId), userChannel(message.recipientUserId)])
       .emit("chat:message", chatMessageSchema.parse(message));
-    this.logger.debug(`Message ${message.id}: ${senderId} → ${data.recipientUserId}`);
+    this.logger.debug(`Message ${message.id}: ${message.senderUserId} → ${message.recipientUserId}`);
+  }
+
+  @SubscribeMessage("chat:typing")
+  async handleTyping(
+    @MessageBody(new ZodValidationPipe(chatTypingSchema)) data: ChatTypingPayload,
+    @ConnectedSocket() client: Socket,
+  ): Promise<void> {
+    const senderUserId = getSocketUserId(client);
+    if (await this.chat.mayNotifyTyping(senderUserId, data.recipientUserId)) {
+      this.server.to(userChannel(data.recipientUserId)).volatile
+        .emit("chat:typing", chatTypingNoticeSchema.parse({ senderUserId }));
+    }
+  }
+
+  @SubscribeMessage("chat:read")
+  async handleRead(
+    @MessageBody(new ZodValidationPipe(chatReadSchema)) data: ChatReadPayload,
+    @ConnectedSocket() client: Socket,
+  ): Promise<void> {
+    const receipt = await this.chat.markRead(getSocketUserId(client), data);
+    if (receipt) {
+      this.server.to([userChannel(receipt.senderUserId), userChannel(receipt.recipientUserId)])
+        .emit("chat:read", chatReceiptSchema.parse(receipt));
+    }
   }
 }

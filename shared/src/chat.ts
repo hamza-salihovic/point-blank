@@ -12,9 +12,6 @@ export const CHAT_HISTORY_PAGE_SIZE = 50;
 // (SELF_MESSAGE, RECIPIENT_NOT_FOUND, BLOCKED) counts like a send.
 export const CHAT_RATE_LIMIT = { messages: 5, windowMs: 5_000 } as const;
 
-// A conversation keeps its newest messages only; each send deletes the ones past this
-export const CHAT_CONVERSATION_CAP = 200;
-
 // Messages older than this are deleted
 export const CHAT_RETENTION_DAYS = 30;
 

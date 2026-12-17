@@ -2,6 +2,7 @@ import { z } from "zod";
 import { botDifficultySchema, DEFAULT_BOT_DIFFICULTY } from "./bot.js";
 import {
   gameUpdateSchema,
+  matchResultSchema,
   matchSnapshotSchema,
   playerIdSchema,
   shotTargetSchema,
@@ -122,12 +123,39 @@ export const chatSendSchema = z.object({
   content: z.string().trim().min(1).max(CHAT_MESSAGE_MAX_LENGTH),
 });
 
+// A conversation keeps its newest messages only; each send deletes the ones past this
+export const CHAT_CONVERSATION_CAP = 200;
+
+// A typing pulse expires locally even if the sender disconnects without sending a DM.
+export const CHAT_TYPING_TTL_MS = 3_000;
+export const chatTypingSchema = z.object({ recipientUserId: z.uuid() });
+export const chatTypingNoticeSchema = z.object({ senderUserId: z.uuid() });
+
+// The reader acknowledges only the messages actually displayed in the open thread.
+export const chatReadSchema = z.object({
+  senderUserId: z.uuid(),
+  messageIds: z.array(z.uuid()).min(1).max(CHAT_CONVERSATION_CAP),
+});
+export const chatReceiptSchema = chatReadSchema.extend({
+  recipientUserId: z.uuid(),
+  readAt: z.iso.datetime(),
+});
+
+// Only the server attaches this metadata. The two user IDs on the message identify
+// the thread's participants in roster order, not an author.
+export const chatSystemSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("match_start"), matchId: z.uuid() }),
+  z.object({ type: z.literal("match_end"), matchId: z.uuid(), result: matchResultSchema }),
+]);
+
 export const chatMessageSchema = z.object({
   id: z.uuid(),
   senderUserId: z.uuid(),
   recipientUserId: z.uuid(),
   content: z.string(),
   createdAt: z.iso.datetime(),
+  system: chatSystemSchema.optional(),
+  readAt: z.iso.datetime().optional(),
 });
 
 // Why a chat message was refused, for clients to branch on; `message` is only for display
@@ -151,6 +179,8 @@ export const clientEvents = {
   "lobby:play_bot": lobbyPlayBotSchema,
   "game:shoot": gameShootSchema,
   "chat:send": chatSendSchema,
+  "chat:typing": chatTypingSchema,
+  "chat:read": chatReadSchema,
 } as const;
 
 export const serverEvents = {
@@ -164,6 +194,8 @@ export const serverEvents = {
   "game:player_disconnected": gamePlayerDisconnectedSchema,
   "game:player_reconnected": gamePlayerReconnectedSchema,
   "chat:message": chatMessageSchema,
+  "chat:typing": chatTypingNoticeSchema,
+  "chat:read": chatReceiptSchema,
   "chat:error": chatErrorSchema,
   "presence:update": userPresenceSchema,
 } as const;
@@ -187,3 +219,8 @@ export type ChatSendPayload = z.infer<typeof chatSendSchema>;
 export type ChatMessagePayload = z.infer<typeof chatMessageSchema>;
 export type ChatErrorCode = z.infer<typeof chatErrorCodeSchema>;
 export type ChatErrorPayload = z.infer<typeof chatErrorSchema>;
+export type ChatTypingPayload = z.infer<typeof chatTypingSchema>;
+export type ChatTypingNoticePayload = z.infer<typeof chatTypingNoticeSchema>;
+export type ChatReadPayload = z.infer<typeof chatReadSchema>;
+export type ChatReceiptPayload = z.infer<typeof chatReceiptSchema>;
+export type ChatSystemPayload = z.infer<typeof chatSystemSchema>;
