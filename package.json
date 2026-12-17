@@ -21,6 +21,9 @@
     "fsevents@2.3.3": true,
     "prisma@7.10.1": true
   },
+  "scarfSettings": {
+    "enabled": false
+  },
   "overrides": {
     "engine.io-client": {
       "ws": "^8.23.0"

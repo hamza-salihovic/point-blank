@@ -26,6 +26,7 @@ export function Privacy()
 					<li>Your username, so other players can find you, and your email address, which is only used to log in.</li>
 					<li>Your password, but never in readable form. Only a one-way hash (bcrypt), from which the password can't be recovered.</li>
 					<li>An avatar, if you set one.</li>
+					<li>If you create an API key, we link its one-way hash, creation time and any revocation time to your account. We show the key only once. Anyone with the key can read your friends, requests and blocked players, manage friendships and rename your account.</li>
 					<li>When your account was created and last changed, and when you were last online.</li>
 				</ul>
 				<h3 className={h3Class}>Your games</h3>
@@ -48,6 +49,7 @@ export function Privacy()
 				<h2 className={h2Class}>How long do we keep it?</h2>
 				<p>
 					Direct messages are deleted automatically after {CHAT_RETENTION_DAYS} days. Each conversation keeps only its newest {CHAT_CONVERSATION_CAP} messages, older ones are deleted.
+					Logging out leaves your API key active. You can revoke it at any time. Creating a new key replaces the old key and its record. Deleting your account removes the record.
 					Everything else is kept as long as your account exists.
 					When the account is deleted, all its direct messages (sent and received), its friendships and its statistics are deleted with it. Past matches stay in the other player's history, but without your name.
 				</p>

@@ -11,6 +11,7 @@ import { AuthModule } from "../auth/auth.module"
 		AuthModule
 	],
 	controllers: [UsersController],
+	exports: [UsersService],
 	providers: [
 		UsersService,
 		AvatarStorage,

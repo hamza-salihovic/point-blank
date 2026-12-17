@@ -6,6 +6,8 @@ import { FriendsModule } from "./friends/friends.module";
 import { GameModule } from "./game/game.module";
 import { HealthController } from "./health.controller";
 import { PrismaModule } from "./prisma/prisma.module";
+import { ApiKeysModule } from "./public-api/api-keys.module";
+import { PublicApiModule } from "./public-api/public-api.module";
 import { UsersModule } from "./users/users.module";
 import { GameRecorderModule } from "./game/gameRecorder.module";
 import { LeaderboardModule } from "./leaderboard/leaderboard.module";
@@ -17,6 +19,8 @@ const devControllers =
   imports: [
     PrismaModule,
     AuthModule,
+    ApiKeysModule,
+    PublicApiModule,
     UsersModule,
     GameModule,
     ChatModule,
