@@ -77,6 +77,28 @@ describe("chatReducer: history (#35)", () => {
         expect(merged.hasOlder).toBe(true);
     });
 
+    it("drops shown messages before a reconnect gap so loadOlder reloads them (#158)", () => {
+        const first = Array.from({ length: CHAT_HISTORY_PAGE_SIZE }, (_, i) => message(CHAT_HISTORY_PAGE_SIZE - i, BOB, ME));
+        const loaded = chatReducer(bobThread, { type: "history_loaded", threadId: BOB_THREAD, page: first });
+        // 51 to 110 were missed while offline, so the newest full page starts at 61
+        const refreshed = Array.from({ length: CHAT_HISTORY_PAGE_SIZE }, (_, i) => message(110 - i, BOB, ME));
+        const merged = chatReducer(loaded, { type: "history_merged", threadId: BOB_THREAD, page: refreshed });
+
+        expect(merged.messages.map((m) => m.content)).toEqual(Array.from({ length: CHAT_HISTORY_PAGE_SIZE }, (_, i) => `message ${61 + i}`));
+        expect(merged.hasOlder).toBe(true);
+    });
+
+    it("keeps the shown messages when a full reconnect page overlaps them (#158)", () => {
+        const first = Array.from({ length: CHAT_HISTORY_PAGE_SIZE }, (_, i) => message(CHAT_HISTORY_PAGE_SIZE - i, BOB, ME));
+        const loaded = chatReducer(bobThread, { type: "history_loaded", threadId: BOB_THREAD, page: first });
+        // 20 missed: the newest full page is 21 to 70, whose oldest is already shown
+        const refreshed = Array.from({ length: CHAT_HISTORY_PAGE_SIZE }, (_, i) => message(70 - i, BOB, ME));
+        const merged = chatReducer(loaded, { type: "history_merged", threadId: BOB_THREAD, page: refreshed });
+
+        expect(merged.messages.map((m) => m.content)).toEqual(Array.from({ length: 70 }, (_, i) => `message ${1 + i}`));
+        expect(merged.hasOlder).toBe(true);
+    });
+
     it("ignores a reconnect page with nothing new or for an earlier opening", () => {
         const loaded = chatReducer(bobThread, { type: "history_loaded", threadId: BOB_THREAD, page: [message(2, BOB, ME), message(1, ME, BOB)] });
 
