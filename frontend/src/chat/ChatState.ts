@@ -54,10 +54,16 @@ export type ChatAction =
     // A blocked user's messages are no longer wanted, read or not
     | { type: "unread_cleared"; partnerId: string };
 
-// Oldest first, in the server's order: messages can share a timestamp, so the id breaks the tie
+// The server's order: messages can share a timestamp, so the id breaks the tie
+function compareMessages(a: ChatMessagePayload, b: ChatMessagePayload): number
+{
+    return Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+// Oldest first
 function inOrder(messages: ChatMessagePayload[]): ChatMessagePayload[]
 {
-    return [...messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return [...messages].sort(compareMessages);
 }
 
 export function chatReducer(state: ChatState, action: ChatAction): ChatState
@@ -90,13 +96,20 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState
             const known = new Set(state.messages.map((m) => m.id));
             const missed = action.page.filter((m) => !known.has(m.id));
             // A full page means there can be more before it, even if the first load failed
-            const hasOlder = state.hasOlder || action.page.length === CHAT_HISTORY_PAGE_SIZE;
+            const fullPage = action.page.length === CHAT_HISTORY_PAGE_SIZE;
+            const hasOlder = state.hasOlder || fullPage;
+            // A full page whose oldest message is unknown can leave a gap after the shown messages: drop
+            // those older ones so loadOlder fetches the gap from the page's oldest upwards
+            const oldest = fullPage ? action.page[action.page.length - 1] : null;
+            const kept = oldest !== null && !known.has(oldest.id)
+                ? state.messages.filter((m) => compareMessages(m, oldest) > 0)
+                : state.messages;
             if (missed.length === 0 && state.error === null && hasOlder === state.hasOlder)
                 return (state);
             // Missed messages can be older than ones that arrived live after the reconnect
             return {
                 ...state,
-                messages: inOrder([...state.messages, ...missed]),
+                messages: inOrder([...kept, ...missed]),
                 hasOlder,
                 error: null,
             };
