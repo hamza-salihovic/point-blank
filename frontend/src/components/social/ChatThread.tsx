@@ -9,7 +9,9 @@ import { socket } from "../../socket/socket";
 import { useSocketStatus } from "../../socket/SocketContext";
 import { useGame } from "../../game/GameContext";
 import { blockUser } from "../../hooks/friends";
-import { useUsernames } from "../../game/useUsernames";
+import { usePublicUsers } from "../../hooks/usePublicUsers";
+import { usePresence } from "../../hooks/usePresence";
+import { PresenceDot } from "../ui/PresenceDot";
 
 const smallButton = "rounded-control border border-line px-2 text-sm text-ink hover:bg-ink/5 disabled:opacity-40";
 
@@ -31,7 +33,10 @@ export function ChatThread({ partner, onBack, onClose }: ChatThreadProps)
     const { state: game, dispatch: gameDispatch } = useGame();
     const navigate = useNavigate();
     // A row under "Other messages" can be opened before its name has loaded
-    const username = useUsernames([partner.id])[partner.id] ?? partner.username;
+    const { presence, revision, seed } = usePresence();
+    const profile = usePublicUsers([partner.id], revision, seed)[partner.id];
+    const username = profile?.username ?? partner.username;
+    const snapshot = presence[partner.id];
     const [blocking, setBlocking] = useState(false);
 
     useEffect(() =>
@@ -138,6 +143,7 @@ export function ChatThread({ partner, onBack, onClose }: ChatThreadProps)
         <div className="flex h-full flex-col gap-2">
             <div className="flex items-center gap-2">
                 <button type="button" onClick={onBack} aria-label="Back to friends" className={smallButton}>←</button>
+                {snapshot && <PresenceDot status={snapshot.status} />}
                 <Link to={`/profile/${partner.id}`} onClick={onClose} className="min-w-0 flex-1 truncate font-bold hover:underline">{username}</Link>
                 <button type="button" disabled={inRoomOrBusy} onClick={onChallenge} className={smallButton}>Challenge</button>
                 <button type="button" disabled={blocking} onClick={onBlock} aria-label={`Block ${username}`} className={smallButton}>Block</button>

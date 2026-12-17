@@ -1,11 +1,13 @@
-import type { FriendData } from "@pointblank/shared";
+import type { FriendData, PresenceStatus } from "@pointblank/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { acceptFriendRequest, blockUser, fetchFriends, removeFriend, sendFriendRequest, unblockUser } from "../../hooks/friends";
 import { AddFriend } from "./AddFriend";
 import { useChat } from "../../chat/ChatContext";
 import type { ChatPartner } from "../../chat/ChatState";
-import { useUsernames } from "../../game/useUsernames";
+import { usePublicUsers } from "../../hooks/usePublicUsers";
+import { usePresence } from "../../hooks/usePresence";
+import { PresenceDot } from "../ui/PresenceDot";
 
 const smallButton = "rounded-control border border-line px-2 text-sm text-ink hover:bg-ink/5 disabled:opacity-40";
 // No server event says when a friendship changes, so the open drawer checks again this often
@@ -17,15 +19,17 @@ type UserRowProps =
     children: ReactNode;
     // Set: the name opens the chat instead of the profile
     onOpen?: () => void;
+    status?: PresenceStatus;
     unread?: boolean;
     // The profile opens behind the drawer on a phone, so the link closes it
     onClose: () => void;
 };
 
-function UserRow({ user, children, onOpen, unread, onClose }: UserRowProps)
+function UserRow({ user, children, onOpen, unread, status, onClose }: UserRowProps)
 {
     return (
         <li className="flex items-center gap-2">
+            {status && <PresenceDot status={status} />}
             {onOpen !== undefined
                 ? <button type="button" onClick={onOpen} aria-label={`Chat with ${user.username}`} className="min-w-0 flex-1 truncate text-left hover:underline">{user.username}</button>
                 : <Link to={`/profile/${user.id}`} onClick={onClose} className="min-w-0 flex-1 truncate hover:underline">{user.username}</Link>}
@@ -47,6 +51,7 @@ type FriendsPanelProps =
 
 export function FriendsPanel({ onOpenChat, onClose }: FriendsPanelProps)
 {
+    const { presence, revision, seed } = usePresence();
     const [data, setData] = useState<FriendData | null>(null);
     // Seperate, so a successful poll can't wipe the reason an action failed
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -77,6 +82,7 @@ export function FriendsPanel({ onOpenChat, onClose }: FriendsPanelProps)
                 if (!cancelled)
                 {
                     setData(friends);
+                    seed(friends.friends);
                     setLoadError(null);
                 }
             })
@@ -94,7 +100,7 @@ export function FriendsPanel({ onOpenChat, onClose }: FriendsPanelProps)
         {
             cancelled = true;
         };
-    }, [version]);
+    }, [version, revision, seed]);
 
     useEffect(() =>
     {
@@ -127,7 +133,7 @@ export function FriendsPanel({ onOpenChat, onClose }: FriendsPanelProps)
 
     // Chat doesn't need a friendship: unread messages from anyone else still need a row to open them from
     const otherUnread = data === null ? [] : chat.unread.filter((id) => !data.friends.some((friend) => friend.id === id));
-    const otherNames = useUsernames(otherUnread);
+    const others = usePublicUsers(otherUnread, revision, seed);
     const shownError = actionError ?? loadError;
 
     if (data === null)
@@ -156,9 +162,9 @@ export function FriendsPanel({ onOpenChat, onClose }: FriendsPanelProps)
                     <ul className="space-y-1">
                         {otherUnread.map((id) =>
                         {
-                            const user = { id, username: otherNames[id] ?? "Someone", avatarUrl: null };
+                            const user = { id, username: others[id]?.username ?? "Someone", avatarUrl: null };
                             return (
-                                <UserRow key={id} user={user} onOpen={() => onOpenChat(user)} unread onClose={onClose}>
+                                <UserRow key={id} user={user} status={presence[id]?.status} onOpen={() => onOpenChat(user)} unread onClose={onClose}>
                                     <button type="button" disabled={busy} onClick={() => run(() => blockUser(id))} aria-label={`Block ${user.username}`} className={smallButton}>Block</button>
                                 </UserRow>
                             );
@@ -171,7 +177,7 @@ export function FriendsPanel({ onOpenChat, onClose }: FriendsPanelProps)
                 {data.friends.length === 0 && <p className="text-muted">No friends yet</p>}
                 <ul className="space-y-1">
                     {data.friends.map((user) => (
-                        <UserRow key={user.id} user={user} onOpen={() => onOpenChat(user)} unread={chat.unread.includes(user.id)} onClose={onClose}>
+                        <UserRow key={user.id} user={user} status={presence[user.id]?.status} onOpen={() => onOpenChat(user)} unread={chat.unread.includes(user.id)} onClose={onClose}>
                             <button type="button" disabled={busy} onClick={() => run(() => removeFriend(user.id))} aria-label={`Remove ${user.username}`} className={smallButton}>Remove</button>
                             <button type="button" disabled={busy} onClick={() => run(() => blockUser(user.id))} aria-label={`Block ${user.username}`} className={smallButton}>Block</button>
                         </UserRow>

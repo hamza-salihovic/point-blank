@@ -18,6 +18,8 @@ import { MatchHistory, PlayerStats } from "../components/PlayerRecord";
 import { Alert } from "../components/ui/Alert";
 import { Button, type ButtonVariant } from "../components/ui/Button";
 import { LoadingScreen } from "../components/ui/LoadingScreen";
+import { PresenceDot } from "../components/ui/PresenceDot";
+import { usePresence } from "../hooks/usePresence";
 import { NotFound } from "./NotFound";
 
 type Relation = "self" | "blocked" | "friend" | "incoming" | "outgoing" | "none";
@@ -134,6 +136,7 @@ export function Profile()
 function ProfileView({ handle }: { handle: string | undefined })
 {
 	const { user: me } = useAuth();
+	const { presence, revision, seed } = usePresence();
 	const [lookup, setLookup] = useState<Lookup>(handle === undefined ? { kind: "missing" } : { kind: "loading" });
 	const [friends, setFriends] = useState<FriendData | null>(null);
 	const [friendsVersion, setFriendsVersion] = useState(0);
@@ -161,19 +164,22 @@ function ProfileView({ handle }: { handle: string | undefined })
 			{
 				if (!active)
 					return;
+				if (user)
+					seed([user]);
 				setLookup(user === null ? { kind: "missing" } : { kind: "found", user });
 			})
 			.catch((error: unknown) =>
 			{
 				if (active)
-					setLookup({ kind: "error", message: errorMessage(error, "Could not load this profile.") });
+					setLookup((current) => current.kind === "found" ? current :
+						{ kind: "error", message: errorMessage(error, "Could not load this profile.") });
 			});
 
 		return () =>
 		{
 			active = false;
 		};
-	}, [handle]);
+	}, [handle, revision, seed]);
 
 	useEffect(() =>
 	{
@@ -275,6 +281,7 @@ function ProfileView({ handle }: { handle: string | undefined })
 
 	const relation = relationWith(profile.id, me?.id, friends);
 	const label = relationLabel[relation];
+	const snapshot = presence[profile.id];
 	const shownError = actionError ?? loadError;
 
 	return (
@@ -290,6 +297,14 @@ function ProfileView({ handle }: { handle: string | undefined })
 								<span className="rounded-control border border-line px-2 py-0.5 text-xs text-muted">{label}</span>
 							)}
 						</div>
+						{snapshot && (
+							<div className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-muted">
+								<PresenceDot status={snapshot.status} showLabel />
+								{snapshot.status === "OFFLINE" && snapshot.lastOnline && (
+									<span>Last online <time dateTime={snapshot.lastOnline}>{new Date(snapshot.lastOnline).toLocaleString()}</time></span>
+								)}
+							</div>
+						)}
 						<dl className="mt-2 space-y-0.5 text-xs">
 							<div className="flex gap-2">
 								<dt className="text-faint">User ID</dt>

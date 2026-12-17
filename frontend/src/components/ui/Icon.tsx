@@ -20,6 +20,9 @@ const paths =
             <path d="M12 11.5v5M12 7.7v.01" />
         </>
     ),
+    online: <circle cx="12" cy="12" r="9" fill="currentColor" />,
+    "in-game": <circle cx="12" cy="12" r="9" fill="currentColor" />,
+    offline: <circle cx="12" cy="12" r="9" />,
     "arrow-left": <path d="M20 12H4M10 6l-6 6 6 6" />,
 };
 
