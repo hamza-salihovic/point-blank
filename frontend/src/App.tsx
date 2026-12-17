@@ -8,6 +8,7 @@ import { Privacy } from "./pages/Privacy";
 import { NotFound } from "./pages/NotFound";
 import { GameScreen } from "./pages/GameScreen";
 import { Terms } from "./pages/Terms";
+import { Leaderboard } from "./pages/Leaderboard";
 import { Profile } from "./pages/Profile";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import {AppShell} from "./components/AppShell";
@@ -53,6 +54,7 @@ export function App()
 				<Route path="/lobby" element={<Lobby />} />
 				<Route path="/profile/:handle" element={<Profile />} />
 				<Route path="/play/:roomId" element={<GameScreen />} />
+				<Route path="/leaderboard" element={<Leaderboard />} />
 			</Route>
 		</Route>
 	</Routes>
