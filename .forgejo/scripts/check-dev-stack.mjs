@@ -1,6 +1,6 @@
 // Checks the dev stack's Make and Compose wiring: .env bootstrap, LAN and rootless detection, ports,
-// restart labels, the npm volume repair and make test's isolation. It runs Make against the real
-// Compose parser without starting containers or needing a school PC.
+// restart labels, dependency installation and volume repair, and make test's isolation. It runs
+// Make against the real Compose parser without starting containers or needing a school PC.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -11,7 +11,9 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "pointblank-"));
 try {
-  for (const file of ["Makefile", "docker-compose.yml", "docker-dev.sh", ".env.example", "package-lock.json"]) {
+  for (const file of [
+    "Makefile", "docker-compose.yml", "docker-dev.sh", "docker-install-deps.sh", ".env.example", "package-lock.json",
+  ]) {
     copyFileSync(file, join(dir, file));
   }
   const backendInputs = [
@@ -52,6 +54,7 @@ case "$1 $2" in
     fi
     # A global timeout would also cut short a slow first npm ci.
     case " $* " in *" --wait-timeout"*) exit 1 ;; esac
+    case " $* " in *" --wait "*) ;; *) exit 1 ;; esac
     if [ "$FAIL" = up ]; then exit 1; fi
     test "$COMPOSE_ANSI" = never || { echo "Expected line-by-line Compose output" >&2; exit 1; }
     case " $* " in *" --build "*) ;; *) exit 1 ;; esac ;;
@@ -118,6 +121,8 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
     }
     assert.equal(install.depends_on.permissions.condition, "service_completed_successfully");
     assert.deepEqual(install.command, ["sh", "docker-install-deps.sh"]);
+    const source = backend.volumes.find((v) => v.type === "bind" && v.target === "/app").source;
+    assert.ok(install.volumes.some((v) => v.type === "bind" && v.target === "/app" && v.source === source));
     // sh as PID 1 ignores SIGTERM, so a stop would wait 10 s for SIGKILL
     for (const name of ["backend", "frontend", "install"]) {
       assert.equal(services[name].init, true, name + " needs init: true");
@@ -161,11 +166,28 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
   }
 
   const before = check("up", { rootless: true });
+  // Exercise the actual one-shot command without a registry or Docker daemon.
+  // Keep the installer's cache cleanup and temporary lockfile inside this fixture.
+  stub("npm", 'echo "$*" >> npm-calls; test "$FAIL" != ci');
+  const [command, ...installArgs] = before.install.command;
+  function runInstall(fail = "") {
+    return spawnSync(command, installArgs, {
+      cwd: dir, env: { ...env, HOME: dir, TMPDIR: dir, FAIL: fail },
+    }).status;
+  }
+  const npmCalls = () => readFileSync(join(dir, "npm-calls"), "utf8");
+  assert.equal(runInstall(), 0);
+  assert.equal(runInstall(), 0);
+  assert.equal(npmCalls(), "ci\n", "A warm start must reuse installed packages");
   writeFileSync(join(dir, "package-lock.json"), "{}\n");
   const after = check("up", { rootless: true });
   for (const name of ["backend", "frontend", "install"]) {
     assert.notDeepEqual(before[name].labels, after[name].labels, name + " must restart after a lockfile change");
   }
+  assert.equal(runInstall("ci"), 1, "A failed reinstall must stop startup");
+  assert.equal(runInstall(), 0);
+  assert.equal(runInstall(), 0);
+  assert.equal(npmCalls(), "ci\nci\nci\n", "Retry a failed install, then reuse the new packages");
 
   // Only backend runs the shared build and Prisma commands. Ignore timestamps and build output.
   utimesSync(join(dir, "shared/src/index.ts"), 1, 1);
@@ -227,7 +249,7 @@ PATH="$ORIGINAL_PATH" docker compose config --format json > config.json
       cwd: dir, encoding: "utf8", env: { ...env, FAIL, PUBLISHED_PORT: "9443" },
     });
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /^compose logs --tail=20 proxy backend install$/m);
+    assert.match(result.stderr, /^compose logs --tail=40 proxy backend install$/m);
     assert.doesNotMatch(result.stdout, /Ready at/);
   }
   const { backend } = check("test", { rootless: true });
