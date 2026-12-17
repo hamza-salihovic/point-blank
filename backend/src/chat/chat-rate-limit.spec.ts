@@ -47,4 +47,15 @@ describe("ChatRateLimiter", () => {
     expect(limiter.tryAcquire("bob", 1_000), "bob").toBe(true);
     expect(limiter.tryAcquire("alice", 1_000), "alice").toBe(false);
   });
+
+  // Not one entry per user who ever sent until the process restarts
+  it("forgets a user once their sends have all left the window", () => {
+    const limiter = new ChatRateLimiter(limit);
+    burst(limiter, "alice", 6, 1_000); // the refused sixth doesn't keep her either
+    limiter.tryAcquire("bob", 4_000);
+    expect(limiter.trackedUsers, "both inside the window").toBe(2);
+
+    limiter.tryAcquire("carol", 6_000);
+    expect(limiter.trackedUsers, "alice is out, bob and carol are inside").toBe(2);
+  });
 });

@@ -98,6 +98,9 @@ model ChatMessage {
 	senderId	String
 	recipientId	String
 	content		String
+	// Server-authored match notification. Ordinary DMs have no system payload.
+	system		Json?
+	readAt		DateTime?
 	createdAt	DateTime	@default(now())
 
 	sender		User	@relation("ChatSender", fields: [senderId], references: [id], onDelete: Cascade)
