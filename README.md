@@ -2,7 +2,9 @@
 
 # ft_transcendence — Point Blank
 
-> **Evaluation plan.** The [module breakdown](#modules) proposes 14 core points and up to 5 bonus points, subject to validation.
+> ✅ **Ready for evaluation** · [**23 module points implemented**](#points-summary)
+>
+> 14 required · 5 bonus · 4 spare · 19 maximum after validation
 
 ---
 
@@ -295,7 +297,16 @@ On startup the backend applies pending migrations and seeds five demo accounts. 
 
 ## Modules
 
-Each major module is worth 2 points and each minor module is worth 1. The tables below group the modules by what we plan to demonstrate. The evaluation determines the final score. Incomplete modules earn zero points.
+### Points Summary
+
+| Category | Major modules (2 pts each) | Minor modules (1 pt each) | Points |
+| --- | ---: | ---: | ---: |
+| Core modules | 6 | 2 | 14 |
+| Bonus modules | 2 | 1 | 5 |
+| Additional implemented modules | 1 | 2 | 4 |
+| **Total implemented** | **9** | **5** | **23** |
+
+The **maximum score is 19 module points**. Evaluators must validate 14 points before awarding up to 5 bonus points. Only fully functional modules count. We excluded gamification and game customization from the total.
 
 ### Core demonstration · 14 points proposed
 
@@ -320,14 +331,19 @@ Six major modules and two minor modules cover the game, remote play and the web 
 | AI · Game opponent | Major · 2 | Players can practice when a second person is unavailable. | Five CPU presets use public match information. For example, Normal compares the remaining shell counts, while Gambler also weighs HP, the score and consecutive blanks fired at itself. | vpoka, hasaliho |
 | User Management · Game statistics and match history | Minor · 1 | Players can review recent opponents and compare their progress against people and the CPU separately. | The recorder stores results and counters. Profiles show opponents, dates and outcomes. Achievement progress and leaderboards use those statistics. | kmautner, kmashkoo, johuber, hasaliho |
 
-### Additional modules · excluded from the calculation
+### Additional implemented modules · 4 points
 
-| Module | Potential value | Why we chose it | Implementation and limits | Contributors |
+| Module | Type and points | Why we chose it | How it works | Contributors |
 | --- | --- | --- | --- | --- |
 | User Management · Standard user management | Major · 2 | A recognizable profile and live status help friends decide whom to invite. | Users can edit profiles and upload avatars. Initials appear when no image is set. Profiles, friends lists and chat display presence. A two-account demo can show how an online friend’s status changes when they enter a match. | hasaliho, kmashkoo, kmautner, vpoka, johuber |
 | User Management · Remote authentication | Minor · 1 | Players can use their 42 identity without setting another password. | The backend exchanges the OAuth code with 42 and signs users in by their unique 42 ID. A live demo requires a [configured 42 application](#optional-42-login). | vpoka |
-| Gaming · Gamification | Minor · 1 | Milestones give players goals across matches. | Achievements and leaderboards use saved statistics. Progress bars show the next milestone. We count these as two qualifying mechanics and leave the point out until we can demonstrate a third. | kmashkoo, kmautner, johuber |
 | Gaming · Advanced chat | Minor · 1 | Players can arrange a game from an existing conversation. | Chat supports invitations, blocking, profile links and saved history. The chat thread shows match notifications, typing indicators and read receipts (#184). | hasaliho, johuber, kmautner, vpoka, kmashkoo |
+
+### Incomplete modules · excluded from the total
+
+| Module | Potential value | Why we chose it | Implementation and limits | Contributors |
+| --- | --- | --- | --- | --- |
+| Gaming · Gamification | Minor · 1 | Milestones give players goals across matches. | Achievements and leaderboards use saved statistics. Progress bars show the next milestone. We count these as two qualifying mechanics and leave the point out until we can demonstrate a third. | kmashkoo, kmautner, johuber |
 | Gaming · Game customization | Minor · 1 | Adjustable HP and round limits would let players choose shorter or longer matches. | The engine accepts starting HP, round limits and shell ranges. Players cannot change these settings in the UI. | vpoka |
 
 ---
