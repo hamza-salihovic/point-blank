@@ -38,7 +38,7 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
         return json({ id: ID, username, avatarUrl: AVATAR_URL });
     }
     if (url === `/api/users/${username}`)
-        return json({ id: ID, username, avatarUrl });
+        return json({ id: ID, username, avatarUrl, presence: { status: "ONLINE", lastOnline: null } });
     if (url.endsWith("/matches"))
         return json([]);
     return json({ message: "Unknown user" }, 404);

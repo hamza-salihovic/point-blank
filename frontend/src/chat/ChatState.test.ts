@@ -1,6 +1,6 @@
-import { CHAT_HISTORY_PAGE_SIZE, formatGameInvite, type ChatMessagePayload, type PublicUser } from "@pointblank/shared";
+import { CHAT_HISTORY_PAGE_SIZE, formatGameInvite, type ChatMessagePayload } from "@pointblank/shared";
 import { describe, expect, it } from "vitest";
-import { chatReducer, initialChatState } from "./ChatState";
+import { chatReducer, initialChatState, type ChatPartner } from "./ChatState";
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const BOB = "22222222-2222-4222-8222-222222222222";
@@ -194,7 +194,7 @@ describe("chatReducer: live messages and unread marks (#35)", () => {
 
 describe("chatReducer: a Challenge's invite (#127 review)", () => {
     const ROOM = "inv-0123456789ab";
-    const bob: PublicUser = { id: BOB, username: "bob", avatarUrl: null };
+    const bob: ChatPartner = { id: BOB, username: "bob", avatarUrl: null };
     const creating = chatReducer(initialChatState, { type: "invite_requested", roomId: ROOM, partner: bob });
     const sending = chatReducer(creating, { type: "invite_sending", roomId: ROOM });
     const invite = { ...message(9, ME, BOB), content: formatGameInvite(ROOM) };

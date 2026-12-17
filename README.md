@@ -210,7 +210,7 @@ ft_transcendence/
 | --- | --- | --- | --- |
 | **Frontend** | React (Vite) + TypeScript | In the repo | Unified language with the backend; pairs with React Three Fiber later. |
 | **Styling** | Tailwind CSS | In the repo | Utility styling for the UI. |
-| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, and `friends` exist. Health, the dev user list, auth (`/api/auth/register`, `login`, `logout`, `session`, `me`), profile updates (`PATCH /api/users/me`, include `currentPassword` when changing email), avatar uploads (`POST /api/users/me/avatar`, PNG/JPG/WEBP up to 2 MiB and 16 megapixels, each side 2–16384 px, static images only, saved as WebP up to 512 px, five attempts per minute per user) and direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`) are implemented. |
+| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, `friends`, and `presence` exist. Health, the dev user list, auth (`/api/auth/register`, `login`, `logout`, `session`, `me`), profile updates (`PATCH /api/users/me`, include `currentPassword` when changing email), avatar uploads (`POST /api/users/me/avatar`, PNG/JPG/WEBP up to 2 MiB and 16 megapixels, each side 2–16384 px, static images only, saved as WebP up to 512 px, five attempts per minute per user), direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`), and real-time user presence (`presence:update` plus presence on user/friend/chat responses) are implemented. |
 | **Database & ORM** | PostgreSQL + Prisma 7 | In the repo | Schema, initial migration, and seed run on startup. |
 | **Validation** | Zod | In the repo | Shared game-state and socket-event contracts in `shared/`. |
 | **Auth** | bcrypt + JWT (`@nestjs/jwt`) | In the repo | Passwords are hashed with bcrypt. An `HttpOnly`, `Secure`, `SameSite=Lax` cookie holds the JWT. On page load, `GET /api/auth/session` returns the user or 204 for a guest. The protected `/api/auth/me` route still requires a valid session. |
@@ -245,7 +245,7 @@ The schema lives in `backend/prisma/schema.prisma`. On startup the backend appli
 | 3D Tabletop UI | ⏳ Planned | Not assigned | Three.js scene and PS1 post-processing shaders. |
 | Multiplayer & WebSockets | 🚧 In progress | hasaliho | Lobby rooms, match start when a room fills, forfeit and room close on leave (#19); `game:shoot` through a match to the end (#56); each turn has a 45 s clock, and each player 30 s of away time per match across all drops (#25, #78). Players are their session's user, with one seat per user across tabs (#41). Next: the real engine (#18), matchmaking (#24). |
 | AI Opponent | ⏳ Planned | Not assigned | Single-player AI opponent logic. |
-| Chat & Friends System | 🚧 In progress | hasaliho (chat), kmautner (friends) | Direct messaging backend done (#33); friend list (#22) in review; online status planned. |
+| Chat & Friends System | 🚧 In progress | hasaliho (chat), kmautner (friends), vpoka (presence) | Direct messaging backend done (#33); friend list (#22) done; real-time user presence tracking backend done (#34). |
 | Public API | ✅ Done | vpoka | Five key-authenticated operations, rate limiting and [Swagger demo](#public-api-demo-99) (#99). |
 | Privacy Policy & ToS | ✅ Done | johuber | Mandatory accessible legal pages. |
 
@@ -266,7 +266,7 @@ The schema lives in `backend/prisma/schema.prisma`. On startup the backend appli
 | **Gaming** | Remote players | Major | 2 | ⏳ Planned | `[TODO]` | Live 1v1 across separate computers + reconnect |
 | **Gaming** | Advanced 3D graphics | Major | 2 | ⏳ Planned | `[TODO]` | Three.js + PS1 dithering shaders |
 | **AI** | AI Opponent for games | Major | 2 | ⏳ Planned | `[TODO]` | Single-player probability AI |
-| **User Mgmt** | Standard user management | Major | 2 | ⏳ Planned | `[TODO]` | Profile updates, avatars, online status |
+| **User Mgmt** | Standard user management | Major | 2 | 🚧 In progress | `[TODO]` | Profile updates, avatars, online status (#34 backend done) |
 | **User Mgmt** | Game statistics & match history | Minor | 1 | ⏳ Planned | `[TODO]` | Wins/losses, match logs, leaderboard |
 | **TOTAL** | **Target Points** |  | **20 pts** | *(14 Req + 5 Bonus, 1 spare)* |  |  |
 

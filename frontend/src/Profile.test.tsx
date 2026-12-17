@@ -7,8 +7,8 @@ import { AuthContext } from "./auth/AuthContext";
 import { Profile } from "./pages/Profile";
 
 const me: AuthUser = { id: "33333333-3333-4333-8333-333333333333", username: "alice", email: "alice@example.com" };
-const alice: PublicUser = { id: me.id, username: "alice", avatarUrl: null };
-const bob: PublicUser = { id: "44444444-4444-4444-8444-444444444444", username: "bob", avatarUrl: null };
+const alice: PublicUser = { id: me.id, username: "alice", avatarUrl: null, presence: { status: "ONLINE", lastOnline: null } };
+const bob: PublicUser = { id: "44444444-4444-4444-8444-444444444444", username: "bob", avatarUrl: null, presence: { status: "ONLINE", lastOnline: null } };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 

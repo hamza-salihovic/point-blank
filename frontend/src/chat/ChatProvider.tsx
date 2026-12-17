@@ -1,11 +1,11 @@
-import { formatGameInvite, type PublicUser } from "@pointblank/shared";
+import { formatGameInvite } from "@pointblank/shared";
 import { useEffect, useReducer, useRef, type ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { parsePayload } from "../socket/EventParsing";
 import { socket } from "../socket/socket";
 import { ChatContext } from "./ChatContext";
 import { useGame } from "../game/GameContext";
-import { chatReducer, initialChatState, type ChatInvite } from "./ChatState";
+import { chatReducer, initialChatState, type ChatInvite, type ChatPartner } from "./ChatState";
 
 export function ChatProvider({ children }: { children: ReactNode })
 {
@@ -75,7 +75,7 @@ export function ChatProvider({ children }: { children: ReactNode })
         };
     }, [userId]);
 
-    function challenge(partner: PublicUser)
+    function challenge(partner: ChatPartner)
     {
         const roomId = "inv-" + crypto.randomUUID().replaceAll("-", "").slice(0, 12);
         inviteRef.current = { roomId, partner, status: "creating", error: null };

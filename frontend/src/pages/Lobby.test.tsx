@@ -15,7 +15,7 @@ const BOB = "22222222-2222-4222-8222-222222222222";
 
 function renderRoom(roomPlayers: string[])
 {
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: BOB, username: "bob", avatarUrl: null })));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: BOB, username: "bob", avatarUrl: null, presence: { status: "ONLINE", lastOnline: null } })));
     render(
         <AuthContext value={{ user, loading: false, login: vi.fn(), register: vi.fn(), logout: vi.fn(), updateProfile: vi.fn() }}>
             <GameContext value={{ state: { ...initialGameState, roomId: "room-1", roomPlayers }, dispatch: vi.fn() }}>

@@ -5,6 +5,7 @@ import { DevController } from "./dev.controller";
 import { FriendsModule } from "./friends/friends.module";
 import { GameModule } from "./game/game.module";
 import { HealthController } from "./health.controller";
+import { PresenceModule } from "./presence/presence.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { ApiKeysModule } from "./public-api/api-keys.module";
 import { PublicApiModule } from "./public-api/public-api.module";
@@ -25,8 +26,9 @@ const devControllers =
     GameModule,
     ChatModule,
     FriendsModule,
-	GameRecorderModule,
-	LeaderboardModule
+    PresenceModule,
+    GameRecorderModule,
+    LeaderboardModule,
   ],
   controllers: [HealthController, ...devControllers],
 })

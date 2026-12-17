@@ -3,6 +3,8 @@ import { PrismaService } from "../prisma/prisma.service";
 import { FriendData, PublicUser, UserId, userIdSchema } from "@pointblank/shared";
 import type { Prisma } from "../generated/prisma/client";
 import { FriendshipStatus } from "../generated/prisma/enums";
+import { toPublicUser } from "../presence/presence-policy";
+import { PresenceStore } from "../presence/presence-store";
 
 export type FriendshipChangeListener = (userA: UserId, userB: UserId) => void;
 
@@ -26,7 +28,10 @@ export class FriendsService {
 	private readonly logger = new Logger(FriendsService.name);
 	private readonly changeListeners = new Set<FriendshipChangeListener>();
 
-	constructor(private readonly prismaService: PrismaService) {}
+	constructor(
+		private readonly prismaService: PrismaService,
+		private readonly presenceStore: PresenceStore,
+	) {}
 
 	async list(me: UserId): Promise<FriendData> {
 		const friendData: FriendData = {
@@ -37,7 +42,7 @@ export class FriendsService {
 		};
 
 		//only the public fields: a whole User row also holds the email and password hash
-		const publicUser = {select: {id: true, username: true, avatarUrl: true}};
+		const publicUser = {select: {id: true, username: true, avatarUrl: true, lastOnline: true}};
 		const query = await this.prismaService.friendship.findMany({
 			include: {requester: publicUser, target: publicUser},
 			where: {OR: [{requesterId: me}, {targetId: me}]}
@@ -57,7 +62,12 @@ export class FriendsService {
 			}
 
 			const userIsTarget = entry.targetId === me;
-			const user: PublicUser = userIsTarget ? entry.requester : entry.target;
+			const peer = userIsTarget ? entry.requester : entry.target;
+			const user: PublicUser = toPublicUser(
+				peer,
+				this.presenceStore.getStatus(peer.id),
+				entry.status === FriendshipStatus.BLOCKED
+			);
 
 			//sort user into categories
 			switch (entry.status) {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { emailSchema, usernameSchema } from "./auth.js";
+import { presenceSnapshotSchema } from "./presence.js";
 
 //---------- components ----------
 export const MATCH_HISTORY_SIZE = 20;
@@ -38,8 +39,11 @@ export const minimalUserSchema = z.object({
 export const publicUserSchema = z.object({
 	id: userIdSchema,
 	username: z.string(),
-	avatarUrl: avatarUrlSchema
+	avatarUrl: avatarUrlSchema,
+	presence: presenceSnapshotSchema
 });
+
+export const avatarUserSchema = publicUserSchema.pick({ id: true, username: true, avatarUrl: true });
 
 export const userStatsSchema = z.object({
 	userId: userIdSchema,
@@ -112,6 +116,7 @@ export const updateProfileSchema = z
 
 export type MinimalUser = z.infer<typeof minimalUserSchema>;
 export type PublicUser = z.infer<typeof publicUserSchema>;
+export type AvatarUser = z.infer<typeof avatarUserSchema>;
 
 export type UserStats = z.infer<typeof userStatsSchema>;
 export type UserExtendedStats = z.infer<typeof userExtendedStatsSchema>;

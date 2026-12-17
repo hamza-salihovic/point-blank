@@ -4,12 +4,10 @@ import { basename } from "node:path";
 import {
 	BadRequestException, ConflictException, Injectable, Logger, UnauthorizedException
 } from "@nestjs/common";
-import { AVATAR_MAX_PIXELS, type AuthUser, type PublicUser, type UpdateProfilePayload } from "@pointblank/shared";
+import { AVATAR_MAX_PIXELS, type AuthUser, type AvatarUser, type UpdateProfilePayload } from "@pointblank/shared";
 import { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { AvatarStorage } from "./avatar-storage";
-
-export type AvatarUser = Pick<PublicUser, "id" | "username" | "avatarUrl">;
 
 @Injectable()
 export class UsersService {

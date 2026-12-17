@@ -7,8 +7,9 @@ import { useUsernames } from "./useUsernames";
 
 vi.mock("../hooks/fetchUser");
 
-const alice = { id: "11111111-1111-4111-8111-111111111111", username: "alice", avatarUrl: null };
-const bob = { id: "22222222-2222-4222-8222-222222222222", username: "bob", avatarUrl: null };
+const OFFLINE = { status: "OFFLINE", lastOnline: null } as const;
+const alice: PublicUser = { id: "11111111-1111-4111-8111-111111111111", username: "alice", avatarUrl: null, presence: OFFLINE };
+const bob: PublicUser = { id: "22222222-2222-4222-8222-222222222222", username: "bob", avatarUrl: null, presence: OFFLINE };
 const lookup = vi.mocked(fetchUser);
 
 afterEach(() => {
