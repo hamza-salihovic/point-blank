@@ -44,6 +44,7 @@ export function createShots(
 	dealer: Dealer,
 	overlay: Overlay,
 	timings: ShotTimings,
+	onFire: (shell: Shell) => void,
 ): Shots {
 	let lastAim: string | null = null;
 	let lastAimRevision = -1;
@@ -114,6 +115,7 @@ export function createShots(
 			new THREE.Quaternion().setFromEuler(new THREE.Euler(kick.pitch, 0, kick.roll, "YXZ")),
 		);
 		shotgun.blast(shell === "live");
+		onFire(shell);
 		ctx.invalidate();
 		// The muzzle flash runs on its own clock underneath the kick.
 		await animation.move(shotgun.group, recoil, orientation, kick.kick);

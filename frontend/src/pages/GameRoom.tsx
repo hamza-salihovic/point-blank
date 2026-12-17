@@ -1,7 +1,9 @@
-import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import WebGL from "three/addons/capabilities/WebGL.js";
 import { GameHud } from "../components/GameHud";
 import { MatchResult } from "../components/MatchResult";
+import fireBlankUrl from "../assets/audio/fireBlank.mp3?url";
+import fireLiveUrl from "../assets/audio/fireLive.mp3?url";
 import type { GameUpdateBatch } from "../game/GameState";
 import type {
     MatchResult as MatchResultData,
@@ -69,6 +71,21 @@ export function GameRoom({matchId, state, lastShot, roundWinnerId, matchEnded, p
     const [sceneUnavailable, setSceneUnavailable] = useState(false);
     const [readyMatchId, setReadyMatchId] = useState<string | null>(null);
     const use2d = !webgl || sceneUnavailable;
+    const soundSeen = useRef<ShotOutcome | null>(null);
+
+    // In 3D the scene fires the sound with the muzzle flash; the 2D fallback has no scene to wait for.
+    useEffect(() =>
+    {
+        if (lastShot == null || lastShot === soundSeen.current)
+            return;
+        soundSeen.current = lastShot;
+        if (!use2d)
+            return;
+        const url = lastShot.shell === "live" ? fireLiveUrl : fireBlankUrl;
+        const audio = new Audio(url);
+        audio.volume = 0.1;
+        void audio.play().catch(() => {});
+    }, [use2d, lastShot]);
 
     useEffect(() =>
     {
