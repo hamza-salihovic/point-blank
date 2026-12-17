@@ -33,6 +33,14 @@ import { AvatarStorage } from "./avatar-storage";
 import { UsersService } from "./users.service";
 import { z } from "zod"
 
+function winLossRatio(wins: number, losses: number): number {
+	return losses === 0 ? wins : wins / losses;
+}
+
+function roundsPerMinute(shots: number, seconds: number): number {
+	return seconds === 0 ? shots : shots / (seconds / 60);
+}
+
 @Controller("users")
 @UseGuards(JwtAuthGuard)
 export class UsersController {
@@ -200,7 +208,6 @@ export class UsersController {
 		}
 
 		const matchQuery = await this.prismaService.match.findMany({
-			include: {player1: true, player2: true},
 			where: {OR: [{player1Id: user.id}, {player2Id: user.id}]},
 			orderBy: {startedAt: "desc"},
 			take: MATCH_HISTORY_SIZE
@@ -251,24 +258,24 @@ export class UsersController {
 			sp_shotsFired: stats.sp_shotsFired,
 			sp_playtime: stats.sp_playtime,
 			sp_gamesPlayed: stats.sp_gamesLost + stats.sp_gamesWon,
-			sp_winLossRatio: stats.sp_gamesLost === 0 ? 0 : stats.sp_gamesWon / stats.sp_gamesLost,
-			sp_roundsPerMinute: stats.sp_playtime === 0 ? 0 : stats.sp_shotsFired / (stats.sp_playtime / 60),
+			sp_winLossRatio: winLossRatio(stats.sp_gamesWon, stats.sp_gamesLost),
+			sp_roundsPerMinute: roundsPerMinute(stats.sp_shotsFired, stats.sp_playtime),
 
 			mp_gamesWon: stats.mp_gamesWon,
 			mp_gamesLost: stats.mp_gamesLost,
 			mp_shotsFired: stats.mp_shotsFired,
 			mp_playtime: stats.mp_playtime,
 			mp_gamesPlayed: stats.mp_gamesLost + stats.mp_gamesWon,
-			mp_winLossRatio: stats.mp_gamesLost === 0 ? 0 : stats.mp_gamesWon / stats.mp_gamesLost,
-			mp_roundsPerMinute: stats.mp_playtime === 0 ? 0 : stats.mp_shotsFired / (stats.mp_playtime / 60),
+			mp_winLossRatio: winLossRatio(stats.mp_gamesWon, stats.mp_gamesLost),
+			mp_roundsPerMinute: roundsPerMinute(stats.mp_shotsFired, stats.mp_playtime),
 
 			gamesWon: stats.sp_gamesWon + stats.mp_gamesWon,
 			gamesLost: stats.sp_gamesLost + stats.mp_gamesLost,
 			shotsFired: stats.sp_shotsFired + stats.mp_shotsFired,
 			playtime: stats.sp_playtime + stats.mp_playtime,
 			gamesPlayed: stats.sp_gamesLost + stats.sp_gamesWon + stats.mp_gamesLost + stats.mp_gamesWon,
-			winLossRatio: stats.sp_gamesLost + stats.mp_gamesLost === 0 ? 0 : (stats.sp_gamesWon + stats.mp_gamesWon) / (stats.sp_gamesLost + stats.mp_gamesLost),
-			roundsPerMinute: stats.sp_playtime + stats.mp_playtime === 0 ? 0 : (stats.sp_shotsFired + stats.mp_shotsFired) / ((stats.sp_playtime + stats.mp_playtime) / 60),
+			winLossRatio: winLossRatio(stats.sp_gamesWon + stats.mp_gamesWon, stats.sp_gamesLost + stats.mp_gamesLost),
+			roundsPerMinute: roundsPerMinute(stats.sp_shotsFired + stats.mp_shotsFired, stats.sp_playtime + stats.mp_playtime),
 		}
 
 		return (extendedStats);

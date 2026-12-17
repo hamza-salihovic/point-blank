@@ -19,7 +19,8 @@ export class LeaderboardController {
 		const leaderboard: LeaderboardEntry[] = [];
 
 		const leaderboardQuery = await this.prismaService.stats.findMany({
-			include: {user: true},
+			where: { OR: [{ sp_gamesWon: { gt: 0 } }, { sp_gamesLost: { gt: 0 } }] },
+			include: { user: { select: { id: true, username: true } } },
 			orderBy: [{ sp_gamesWon: "desc" }, { sp_gamesLost: "asc" }],
 			take: LEADERBOARD_SIZE
 		});
@@ -47,7 +48,8 @@ export class LeaderboardController {
 		const leaderboard: LeaderboardEntry[] = [];
 
 		const leaderboardQuery = await this.prismaService.stats.findMany({
-			include: {user: true},
+			where: { OR: [{ mp_gamesWon: { gt: 0 } }, { mp_gamesLost: { gt: 0 } }] },
+			include: { user: { select: { id: true, username: true } } },
 			orderBy: [{ mp_gamesWon: "desc" }, { mp_gamesLost: "asc" }],
 			take: LEADERBOARD_SIZE
 		});
