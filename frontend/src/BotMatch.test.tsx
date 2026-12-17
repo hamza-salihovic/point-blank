@@ -44,7 +44,7 @@ beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: user.id, username: "alice_new", avatarUrl: null })));
     render(
         <ThemeProvider>
-            <AuthContext value={{ user, loading: false, login: vi.fn(), register: vi.fn(), logout: vi.fn() }}>
+            <AuthContext value={{ user, loading: false, login: vi.fn(), register: vi.fn(), logout: vi.fn(), updateProfile: vi.fn() }}>
                 <SocketProvider>
                     <GameProvider>
                         <ChatProvider>

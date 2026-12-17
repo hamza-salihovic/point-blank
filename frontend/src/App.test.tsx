@@ -37,7 +37,7 @@ function StandInTab({ start }: { start: string })
 {
     const [state, dispatch] = useReducer(gameReducer, initialGameState);
     return (
-        <AuthContext value={{ user, loading: false, login: vi.fn(), register: vi.fn(), logout: vi.fn() }}>
+        <AuthContext value={{ user, loading: false, login: vi.fn(), register: vi.fn(), logout: vi.fn(), updateProfile: vi.fn() }}>
             <GameContext value={{ state, dispatch }}>
                 <ChatContext value={{ state: initialChatState, dispatch: vi.fn(), challenge: vi.fn(), retryInvite: vi.fn() }}>
                     <ThemeProvider>
@@ -64,7 +64,7 @@ function receiveTermination()
 afterEach(cleanup);
 
 describe("a stand-in's standalone match result (#118)", () => {
-    it.each(["/lobby", "/", "/privacy", "/terms"])("shows the termination when it arrives on %s", (start) => {
+    it.each(["/lobby", "/", "/privacy", "/terms", "/profile/bob"])("shows the termination when it arrives on %s", (start) => {
         render(<StandInTab start={start} />);
         receiveTermination();
     });
@@ -83,5 +83,12 @@ describe("a stand-in's standalone match result (#118)", () => {
         fireEvent.click(screen.getByRole("link", { name: "Lobby" }));
         expect(screen.queryByText(/terminated due to a server error/i)).toBeNull();
         expect(screen.getByRole("button", { name: "Create" })).toBeTruthy();
+    });
+
+    it("leaves the result when a link changes the page", () => {
+        render(<StandInTab start="/lobby" />);
+        receiveTermination();
+        fireEvent.click(screen.getByRole("link", { name: "Terms of Service" }));
+        expect(screen.queryByText(/terminated due to a server error/i)).toBeNull();
     });
 });

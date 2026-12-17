@@ -12,6 +12,7 @@ import {
 	PublicUser,
 	UserId,
 	userIdSchema,
+	usernameSchema,
 	MinimalUser,
 	UserStats,
 	UserExtendedStats,
@@ -155,21 +156,21 @@ export class UsersController {
 		});
 	}
 
-	@Get(":id")
-	async getUserById( @Param("id") id: string): Promise<PublicUser | null> {
-		let parsedId: UserId;
-		try {
-			parsedId = userIdSchema.parse(id);
-		} catch {
-			throw new HttpException("Malformatted user ID", 400);
+	// Takes a user ID or a username. A username has at most 20 characters and no "-", so it can't look like a UUID
+	@Get(":handle")
+	async getUser( @Param("handle") handle: string): Promise<PublicUser | null> {
+		const id = userIdSchema.safeParse(handle);
+		const username = usernameSchema.safeParse(handle);
+		if (!id.success && !username.success) {
+			throw new HttpException("Malformatted user ID or username", 400);
 		}
 
 		const user: PublicUser|null = await this.prismaService.user.findUnique({
 			select: {id: true, username: true, avatarUrl: true},
-			where: {id: parsedId}
+			where: id.success ? {id: id.data} : {username: username.data}
 		});
 		if (user === null) {
-			throw new HttpException("Unknown user ID", 404);
+			throw new HttpException("Unknown user", 404);
 		}
 		return (user);
 	}

@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Link, type LinkProps } from "react-router-dom";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "contrast";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "contrast";
 type ButtonSize = "sm" | "md";
 
 const baseClass =

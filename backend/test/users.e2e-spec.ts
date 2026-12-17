@@ -155,7 +155,7 @@ describe("GET /api/users", () => {
 	});
 });
 
-describe("GET /api/users/:id", () => {
+describe("GET /api/users/:handle", () => {
 	it("Queries a known user id", async () => {
 		//auth verification
 		await http().get("/api/users/JacobLash").send().expect(401);
@@ -178,12 +178,49 @@ describe("GET /api/users/:id", () => {
 			.expect(200);
 		expect(query.body).toEqual(userdata);
 	});
-	it("Queries a malformatted user id", async () => {
-		//auth verification
-		await http().get("/api/users/JacobLash").send().expect(401);
+	it("Queries a username, in any casing", async () => {
+		const registered = await register().expect(201);
+		const expected = await http().get("/api/users/" + registered.body.id)
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(200);
+
+		for (const username of ["thelash", "TheLash"]) {
+			const query = await http().get("/api/users/" + username)
+				.set("Cookie", cookieHeader(registered))
+				.send()
+				.expect(200);
+			expect(query.body).toEqual(expected.body);
+		}
+	});
+	it("Queries an unknown username", async () => {
 		const registered = await register().expect(201);
 
 		await http().get("/api/users/JacobLash")
+			.set("Cookie", cookieHeader(registered))
+			.send()
+			.expect(404);
+	});
+	it("Finds a renamed user by the new username and the id, not the old username", async () => {
+		const registered = await register().expect(201);
+		const id: string = registered.body.id;
+		await prisma.user.update({ where: { id }, data: { username: "new_lash" } });
+
+		const statuses: number[] = [];
+		for (const handle of ["new_lash", id, "thelash"]) {
+			const query = await http().get("/api/users/" + handle)
+				.set("Cookie", cookieHeader(registered))
+				.send();
+			statuses.push(query.status);
+		}
+		expect(statuses).toEqual([200, 200, 404]);
+	});
+	it("Queries a malformatted user id", async () => {
+		//auth verification
+		await http().get("/api/users/Jacob-Lash").send().expect(401);
+		const registered = await register().expect(201);
+
+		await http().get("/api/users/Jacob-Lash")
 			.set("Cookie", cookieHeader(registered))
 			.send()
 			.expect(400);
