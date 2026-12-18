@@ -3,3 +3,5 @@ dist/
 .env
 *.tsbuildinfo
 backend/src/generated/
+*.log
+match_history/

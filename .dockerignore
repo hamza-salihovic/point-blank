@@ -1,8 +1,3 @@
-.git
-node_modules
-**/node_modules
-dist
-**/dist
-backend/src/generated
-.env
-*.md
+# The dev image copies nothing from the repository: the source arrives through the bind mount
+# and the dependencies are installed into a volume
+*

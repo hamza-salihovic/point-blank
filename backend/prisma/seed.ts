@@ -17,7 +17,7 @@ function requiredEnv(name: string): string {
 const connectionString = requiredEnv("DATABASE_URL");
 const seedPassword = requiredEnv("SEED_USER_PASSWORD");
 
-const LOGINS = ["hasaliho", "vpoka", "johuber", "kmashkoo", "kmautner"] as const;
+const LOGINS = ["hasaliho", "vpoka", "johuber", "kmashkoo", "kmautner"];
 
 const adapter = new PrismaPg({ connectionString });
 const prisma = new PrismaClient({ adapter });
@@ -25,17 +25,22 @@ const prisma = new PrismaClient({ adapter });
 async function main(): Promise<void> {
   const passwordHash = await bcrypt.hash(seedPassword, 12);
 
-  for (const username of LOGINS) {
-    await prisma.user.upsert({
-      where: { username },
-      update: { passwordHash },
-      create: {
-        username,
-        email: `${username}@pointblank.local`,
+  await prisma.$transaction([
+    prisma.user.updateMany({
+      where: { seedLogin: { in: LOGINS } },
+      data: { passwordHash },
+    }),
+    // A player may already own a demo username or email. Leave that account alone.
+    prisma.user.createMany({
+      data: LOGINS.map((login) => ({
+        seedLogin: login,
+        username: login,
+        email: `${login}@pointblank.local`,
         passwordHash,
-      },
-    });
-  }
+      })),
+      skipDuplicates: true,
+    }),
+  ]);
 }
 
 main()

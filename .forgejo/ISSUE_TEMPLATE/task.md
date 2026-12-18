@@ -3,7 +3,7 @@ name: Task / Feature
 about: Propose a new task or feature for Point Blank
 title: "[FEAT] "
 labels:
-  - feature
+  - enhancement
 ---
 
 ### Description

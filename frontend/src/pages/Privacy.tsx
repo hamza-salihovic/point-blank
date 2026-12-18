@@ -1,0 +1,68 @@
+import { CHAT_CONVERSATION_CAP, CHAT_RETENTION_DAYS } from "@pointblank/shared";
+import { ButtonLink } from "../components/ui/Button";
+import { Icon } from "../components/ui/Icon";
+import { PageHeader } from "../components/ui/PageHeader";
+import { ThemeToggle } from "../components/ui/ThemeToggle";
+import { TEAM_CONTACT } from "../legal";
+import { usePageTitle } from "../hooks/usePageTitle";
+
+const h2Class = "pt-4 text-base font-medium text-ink";
+const h3Class = "font-medium text-ink";
+const listClass = "list-disc space-y-1 pl-5";
+const codeClass = "font-mono text-live-soft";
+
+export function Privacy()
+{
+	usePageTitle("Privacy");
+
+	return (
+		<main className="mx-auto w-full max-w-2xl px-5 py-12">
+			<article className="space-y-4 text-sm leading-6 text-muted">
+				<PageHeader title="Privacy Policy" action={<ThemeToggle />} />
+				<p>Point Blank is a student project made at 42 Vienna. It is not a commercial service and is not published on the internet. This page explains which data the site stores, why, and for how long.</p>
+				<h2 className={h2Class}>What we store and why</h2>
+				<h3 className={h3Class}>Your account</h3>
+				<ul className={listClass}>
+					<li>Your username, so other players can find you, and your email address, which is only used to log in.</li>
+					<li>If you choose a password, we never store it in readable form. Only a one-way hash (bcrypt), from which the password can't be recovered.</li>
+					<li>If you use 42, we store your 42 user ID. Registration uses your 42 email and suggests your login as a username. We discard the 42 access token after fetching your profile.</li>
+					<li>An avatar, if you set one.</li>
+					<li>If you create an API key, we link its one-way hash, creation time and any revocation time to your account. We show the key only once. Anyone with the key can read your friends, requests and blocked players, manage friendships and rename your account.</li>
+					<li>When your account was created and last changed, and when you were last online.</li>
+				</ul>
+				<h3 className={h3Class}>Your games</h3>
+				<ul className={listClass}>
+					<li>The matches you play.</li>
+					<li>Who played, who won and when the match started and ended.</li>
+					<li>Your statistics, games won and lost, shots fired and time played.</li>
+				</ul>
+				<h3 className={h3Class}>Your friends and messages</h3>
+				<ul className={listClass}>
+					<li>Friend requests, friendships and the users you have blocked.</li>
+					<li>Your direct messages, so the history stays persistent for you.</li>
+				</ul>
+				<h2 className={h2Class}>Cookies</h2>
+				<p>
+					The session cookie is <code className={codeClass}>(access_token)</code>. It keeps you logged in for 24 hours after you log in. Without it the site can't work and we do not need your consent.
+					The cookie can't be read by scripts on the page <code className={codeClass}>(HttpOnly)</code> and is only sent over an encrypted connection <code className={codeClass}>(Secure)</code>. Logging out removes it.
+					When you use 42, a temporary secure cookie matches your browser to the authorization request. This cookie and pending registration details expire after ten minutes.
+				</p>
+				<h2 className={h2Class}>How long do we keep it?</h2>
+				<p>
+					Direct messages are deleted automatically after {CHAT_RETENTION_DAYS} days. Each conversation keeps only its newest {CHAT_CONVERSATION_CAP} messages, older ones are deleted.
+					Logging out leaves your API key active. You can revoke it at any time. Creating a new key replaces the old key and its record. Deleting your account removes the record.
+					Everything else is kept as long as your account exists.
+					When the account is deleted, all its direct messages (sent and received), its friendships and its statistics are deleted with it. Past matches stay in the other player's history, but without your name.
+				</p>
+				<h2 className={h2Class}>Where it is stored and who can see it</h2>
+				<p>
+					We store avatars as files and other account data in PostgreSQL on the computer running this project. We never sell your data. Choosing 42 takes you to its authorization page and lets our server request your profile.
+					Other players can see your username, your avatar and your game results. Your email address and your messages to other people are not shown to anyone else.
+				</p>
+				<h2 className={h2Class}>Deleting your account</h2>
+				<p>This site has no button to delete your account yet. To have your account and its data deleted, contact {TEAM_CONTACT}.</p>
+				<ButtonLink to="/" variant="secondary"><Icon name="arrow-left" />Back to Point Blank</ButtonLink>
+			</article>
+		</main>
+	);
+}
