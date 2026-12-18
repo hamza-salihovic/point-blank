@@ -1,1 +1,145 @@
 @import "tailwindcss";
+
+@theme
+{
+    --color-canvas: #0d0c0b;
+    --color-surface: #161412;
+    --color-surface-2: #1d1a17;
+    --color-line: #2b2724;
+    --color-line-strong: #3d3833;
+    --color-ink: #ece9e3;
+    --color-muted: #a8a29a;
+    --color-faint: #78726b;
+    --color-live: #d3543f;
+    --color-live-bright: #e26550;
+    --color-live-soft: #eb8d7c;
+    --color-brass: #c8a06a;
+    --color-blank: #9aa1a8;
+    --color-warn: #e0b25c;
+    --color-ok: #6fcf9d;
+    --color-hp-track: rgb(255 255 255 / 0.14);
+    --color-overlay: #191817;
+
+    --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+
+    /* Type scale: display is used once per page, everything else is text-sm / text-xs. */
+    --font-display: var(--font-sans);
+    --text-display: 2rem;
+    --text-display--line-height: 1.15;
+    --text-display--letter-spacing: -0.025em;
+
+    --radius-control: 0.5rem;
+    --radius-card: 0.75rem;
+    --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.35);
+    --text-shadow-hud: 0 1px 2px rgb(0 0 0 / 1), 0 0 3px rgb(0 0 0 / 0.95), 0 0 10px rgb(0 0 0 / 0.8);
+}
+
+/* Light theme overrides the same tokens the utilities read, so no component needs a variant. */
+html[data-theme="light"]
+{
+    --color-canvas: #f7f6f3;
+    --color-surface: #ffffff;
+    --color-surface-2: #f1efea;
+    --color-line: #e2ded7;
+    --color-line-strong: #cbc5bb;
+    --color-ink: #1b1917;
+    --color-muted: #625d57;
+    --color-faint: #8d877f;
+    --color-live: #b23b28;
+    --color-live-bright: #9a3020;
+    --color-live-soft: #9d3b2a;
+    --color-brass: #8a6a2f;
+    --color-blank: #6b7278;
+    --color-warn: #8a6a2f;
+    --color-ok: #1f7a4d;
+    --color-hp-track: rgb(27 23 19 / 0.14);
+    --color-overlay: #2a2521;
+    --text-shadow-hud: 0 1px 2px rgb(255 255 255 / 0.95), 0 0 3px rgb(255 255 255 / 0.9), 0 0 10px rgb(255 255 255 / 0.75);
+}
+
+@layer base
+{
+    html[data-theme="dark"]
+    {
+        color-scheme: dark;
+    }
+
+    html[data-theme="light"]
+    {
+        color-scheme: light;
+    }
+
+    body
+    {
+        min-height: 100dvh;
+        background-color: var(--color-canvas);
+        color: var(--color-ink);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+        transition: background-color 160ms ease, color 160ms ease;
+    }
+
+    ::selection
+    {
+        background-color: rgb(211 84 63 / 0.28);
+        color: var(--color-ink);
+    }
+
+    :focus-visible
+    {
+        outline: 2px solid var(--color-live);
+        outline-offset: 2px;
+    }
+}
+
+@theme
+{
+    --animate-victory: victory-pulse 3s ease-in-out infinite;
+
+    @keyframes victory-pulse
+    {
+        0%, 100%    { background-color: var(--color-green-900); }
+        50%         { background-color: var(--color-green-700); }
+    }
+}
+
+@theme
+{
+    --animate-defeat: defeat-pulse 3s ease-in-out infinite;
+
+    @keyframes defeat-pulse
+    {
+        0%, 100%    { background-color: var(--color-red-900); }
+        50%         { background-color: var(--color-red-700); }
+    }
+}
+
+@theme
+{
+    --animate-last-action: flash-in 1.5s ease-out;
+    --animate-round-win: round-banner 2.5s ease-out forwards;
+    --animate-round-win-reduced: round-banner-reduced 2.5s linear forwards;
+
+    @keyframes round-banner
+    {
+        0%      { opacity: 0; transform: scale(1.3); }
+        15%     { opacity: 1; transform: scale(1); }
+        75%     { opacity: 1; }
+        100%    { opacity: 0; }
+    }
+
+    @keyframes round-banner-reduced
+    {
+        0%, 75% { opacity: 1; }
+        100%    { opacity: 0; }
+    }
+
+    @keyframes flash-in
+    {
+        0%      { opacity: 0; transform: scale(1.3); }
+        30%     { opacity: 1; transform: scale(1); }
+        100%    { opacity: 1; }
+    }
+}

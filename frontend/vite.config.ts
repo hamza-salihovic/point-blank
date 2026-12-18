@@ -13,18 +13,27 @@ export default defineConfig({
       "@pointblank/shared": resolve(frontendRoot, "../shared/src/index.ts"),
     },
   },
+  optimizeDeps: {
+    include: [
+      "three",
+      "three/addons/controls/OrbitControls.js",
+      "three/addons/loaders/GLTFLoader.js",
+      "@dimforge/rapier3d-compat",
+      "lil-gui",
+    ],
+  },
   server: {
     host: "0.0.0.0",
+    allowedHosts: [process.env.PUBLIC_HOST?.toLowerCase() || "localhost"],
     port: 5173,
     strictPort: true,
     fs: {
-      allow: [frontendRoot, resolve(frontendRoot, "..")],
+      // Only the shared alias needs source outside the frontend. The workspace
+      // root contains private files, and its node_modules links to the backend.
+      allow: [frontendRoot, resolve(frontendRoot, "../shared/src")],
     },
-    hmr: {
-      protocol: "wss",
-      host: "localhost",
-      clientPort: 443,
-    },
+    // Leave the WebSocket URL to the browser so live reload follows Caddy's public URL.
+    hmr: true,
     watch: {
       usePolling: true,
       interval: 300,

@@ -1,0 +1,1 @@
+export const TEAM_CONTACT = "the Point Blank team (42 logins: hasaliho, vpoka, johuber, kmashkoo, kmautner)";

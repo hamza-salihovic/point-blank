@@ -2,8 +2,9 @@
 
 # ft_transcendence — Point Blank
 
-> **Project Status:** 🚧 **Phase 0 — Walking skeleton**  
-> The Docker stack, Prisma schema, seed users, and shared game/socket contracts are in the repo. The game loop, authentication, 3D scene, and chat are not built yet.
+> ✅ **Ready for evaluation** · [**23 module points implemented**](#points-summary)
+>
+> 14 required · 5 bonus · 4 spare · 19 maximum after validation
 
 ---
 
@@ -20,49 +21,194 @@ Two players sit across from each other with a publicly known mix of live and bla
 
 Presented in a dark, industrial, PS1-era low-poly 3D aesthetic. Items/charges may come later; v1 is the core shotgun loop. Full rules live in the [Forgejo wiki — Point Blank Game Mechanics](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Point-Blank-Mechanics).
 
-### Planned Key Features
-* [ ] **Core Game Loop (v1):** 2-player turn-based matches, public shell counts, hidden order, HP damage, best-of-N rounds.
-* [ ] **Single-Player vs. AI:** Playable mode against a probability-based AI opponent (uses public counts only).
-* [ ] **3D Tabletop Scene:** Low-poly Three.js environment with PS1 dithering shaders.
-* [ ] **Real-Time Multiplayer:** Live 1v1 matches over WebSockets with reconnection support.
-* [ ] **User & Social System:** Authentication, profiles, avatars, friends list, real-time chat, and match history.
-* [ ] **Mandatory Legal Pages:** Accessible Privacy Policy and Terms of Service pages.
+### Key Features
+* [x] **Core Game Loop (v1):** 2-player turn-based matches, public shell counts, hidden order, HP damage, best-of-N rounds.
+* [x] **Single-Player vs. AI:** Playable mode against a probability-based AI opponent (uses public match information and cannot see the shell order).
+* [x] **3D Tabletop Scene:** Low-poly Three.js environment with PS1 dithering shaders.
+* [x] **Real-Time Multiplayer:** Live 1v1 matches over WebSockets with reconnection support.
+* [x] **User & Social System:** Authentication, profiles, avatars, friends list, real-time chat, and match history.
+* [x] **Statistics, Leaderboards & Achievements:** Match history, player stats, leaderboards, and achievements.
+* [x] **Public API:** Five key-authenticated operations with rate limiting and Swagger docs.
+* [x] **Mandatory Legal Pages:** Accessible Privacy Policy and Terms of Service pages.
 
 ---
 
 ## Instructions
 
 ### Prerequisites
-* **Docker** & **Docker Compose**
+* **Docker** with the **Docker Compose** plugin supporting `docker compose up --wait`, **Make** and **curl**
 * **Google Chrome** (latest stable version)
 
 ### Quick Start
 ```bash
 # 1. Clone the repository
-git clone https://git.42austria.org/hasaliho/ft_transcendence.git
+git clone --branch dev https://git.42austria.org/hasaliho/ft_transcendence.git
 cd ft_transcendence
 
-# 2. Set up environment variables
-cp .env.example .env
-
-# 3. Run the entire stack with a single command
-docker compose up --build
+# 2. Start the stack. Make creates .env on the first run.
+make up
 ```
 
-Open [https://localhost](https://localhost). Caddy serves a local certificate, so Chrome warns on the first visit. Continue past that warning. The page lists the five seeded users (id and username): `hasaliho`, `vpoka`, `johuber`, `kmashkoo`, and `kmautner`. The same list is at [https://localhost/api/dev/users](https://localhost/api/dev/users). Health check: [https://localhost/api/health](https://localhost/api/health).
+Open the URL printed by `make up`. Caddy serves a local certificate, so Chrome warns on the first visit. The health check is at `/api/health`, use it to check if the backend is running properly.
 
-The values in `.env.example` are local development defaults, including `SEED_USER_PASSWORD`. `.env` is not committed. Browser traffic enters through HTTPS on port 443. Backend-to-database traffic stays on the Docker network and is not published to the host.
+| Active Docker daemon | Container user | HTTP port | Default site |
+| --- | --- | --- | --- |
+| Regular | Your UID and GID | 80 | [https://localhost](https://localhost) |
+| Rootless (42 campus) | `0:0` maps to your host account | 8080 | [https://localhost:8443](https://localhost:8443) |
+
+To change a port, set `HTTP_PORT` or `HTTPS_PORT` in `.env` and run `make up` again. For example, `HTTPS_PORT=9443` moves the site to `https://localhost:9443`. The HTTP redirect, live reload and backend origins follow the published HTTPS port for both local and LAN access.
+
+On a fresh checkout, Make copies the development settings from `.env.example` and generates a random `JWT_SECRET`. It leaves an existing `.env` alone. If yours predates the auth API, add `JWT_SECRET` with a value from `openssl rand -hex 32`. Keep `.env` private. Postgres is accessible only on the Docker network.
+
+The `Makefile` wraps the common commands. `make up` (or just `make`) starts the stack in the background and waits for the site and API to respond. `make down` stops it. `make test` runs the frontend, backend and end-to-end tests. `make clean` removes the packages and build output but keeps the database, uploaded avatars and npm's download cache, and `make re` runs `clean` and then `up`. `make fclean` also deletes the database, avatars, certificates, and images.
+
+After pulling changes, run `make up`. When `package-lock.json` changes, the `install` service reinstalls dependencies before both app containers restart. App health checks begin after installation finishes. A change to `shared/` or `backend/prisma/` restarts only the backend, which rebuilds shared, regenerates the Prisma client and applies new migrations. The first install needs the network. Later installs reuse npm's download cache. `make test` installs into its own temporary volumes, so it never touches the packages or the Prisma client of a running stack.
+
+`make up` and `make test` detect the active Docker daemon on each run so generated files belong to your host account. They ignore old `HOST_UID` and `HOST_GID` entries in `.env`. Plain `docker compose up` skips detection. For an attached start after setup, use `sh docker-dev.sh up --build`.
+
+The local Make commands skip BuildKit's default provenance metadata so repeated builds of the same dev image can reuse the running containers. Set `BUILDX_NO_DEFAULT_ATTESTATIONS=0` in your shell to keep that metadata. CI builds use Docker's defaults.
+
+### Troubleshooting on a workstation
+
+* Run `make doctor` to check the Docker and Compose versions, daemon mode, container UID and GID, and service status. It also validates the Compose configuration.
+* Both `permissions` and `install` should show `Exited (0)` after startup. The `permissions` service checks ownership of the two dependency volumes, the npm cache and the avatars before startup. It has no access to your checkout or database.
+* If the image build fails, look at the first error in `make up`. There may be no service logs yet. Once containers start, use `docker compose logs --tail=80 install backend frontend`.
+* If a port is busy, set a different one in `.env` and rerun `make up`. On a school PC choose ports above 1023.
 
 More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Local-Development-Setup).
+
+### Play on two computers
+
+Only the host needs Docker. The second computer needs Chrome and access to the host's HTTPS port (443 on regular Docker, 8443 on rootless Docker, or your `HTTPS_PORT` override).
+
+1. **Before sharing the stack**, run `make prepare` on the host if you need to create `.env`. Choose a private `SEED_USER_PASSWORD` for the demo. If `JWT_SECRET` is missing or still `change-me`, generate one with `openssl rand -hex 32`. Share only the demo password with the other player.
+2. Run `make lan` on the host. It detects the IPv4 address on the default route and sets `PUBLIC_HOST` for this run. It leaves an existing `.env` unchanged, including older files that only specify `WEB_ORIGIN`.
+3. Open the **Ready at** URL on the host and the **LAN** URL on the second computer. For example, rootless Docker prints `https://localhost:8443` and `https://192.168.1.42:8443`. Accept Caddy's local certificate on each computer.
+4. Log in with different accounts, for example `hasaliho@pointblank.local` and `vpoka@pointblank.local`, using the demo password. In the Lobby, enter the same room name on both computers. Click **Create** on one computer, then **Join** on the other.
+
+Detection uses `ip` on Linux and `route` and `ipconfig` on macOS. Check the detected address before sharing it. The default route can use a VPN or a public IP. To choose the address yourself, run `PUBLIC_HOST=192.168.1.42 make up` with your own bare IP or hostname. For IPv6, `PUBLIC_HOST=fd00::42 make up` prints a URL with brackets.
+
+Run `make up` to return to the host configured in `.env` (localhost by default), or `make down` to stop the stack.
+
+### Tests
+
+[Vitest](https://vitest.dev/) runs the backend tests. Unit tests (`backend/src/**/*.spec.ts`) need nothing else. E2E tests (`backend/test/**/*.e2e-spec.ts`) boot the whole Nest app against Postgres and use their own database: `DATABASE_URL` with `_test` appended (e.g. `pointblank_test`), created and migrated automatically. Set `TEST_DATABASE_URL` to use another one; its name must end in `_test`, because the suite empties every table. The gateway tests start the real `GameGateway` on a free port and drive it with real Socket.IO clients, so they need no browser and no database.
+
+```bash
+# All tests in a temporary container, with the stack running or stopped
+make test
+
+# Inside the running stack
+docker compose exec backend npm test
+docker compose exec backend npm run test:e2e
+
+# One file, or tests whose name matches a pattern
+docker compose exec backend npx -w @pointblank/backend vitest run src/auth/jwt-auth.guard.spec.ts
+docker compose exec backend npx -w @pointblank/backend vitest run --config vitest.config.e2e.mts -t "login"
+```
+
+The same `npm test` / `npm run test:e2e` work on the host (on Node 22, 22.22.3+ is recommended) once `.env` points `DATABASE_URL` at a reachable Postgres. The avatar tests in `test:e2e` also need Pillow for the `python3` on your `PATH`. Install `python3-pil` on Debian or Ubuntu, or install `pillow` in an active virtual environment. `pip install --user` won't work because the backend runs Python in isolated mode. CI runs both in *CI - Lint & Typecheck*.
+
+### Optional 42 login
+
+Run `make up` once to create `.env` and see your HTTPS address. Skip this section for password-only login.
+
+1. In your [42 Intra application](https://profile.intra.42.fr/oauth/applications), select the `public` scope. Set the redirect URI to your HTTPS address followed by `/api/auth/42/callback`, for example `https://localhost:8443/api/auth/42/callback`.
+2. Remove the old `COMPOSE_FILE` line if you used the previous 42 setup. Copy the three optional settings from [.env.example](.env.example) into `.env`. Use the public application UID and the exact browser origin, including any nonstandard port. Omit the trailing slash.
+
+   ```dotenv
+   FORTY_TWO_SECRET_FILE=${HOME}/.config/pointblank/42-secret
+   FORTY_TWO_CLIENT_ID=your-public-application-uid
+   FORTY_TWO_ORIGIN=https://localhost:8443
+   ```
+
+3. Save **only the application secret** in `~/.config/pointblank/42-secret` as one line. The frontend shares the project directory, including `.env`. Docker Compose mounts this file read-only in the backend. To create it with private permissions and open it in your editor, run
+
+   ```sh
+   mkdir -p ~/.config/pointblank
+   touch ~/.config/pointblank/42-secret
+   chmod 600 ~/.config/pointblank/42-secret
+   "${EDITOR:-nano}" ~/.config/pointblank/42-secret
+   ```
+
+4. Run `make up`. It checks that the backend loaded the settings and prints the login URL. Run `make check-42` to verify the credentials directly with 42. The check discards the application token.
+
+If the buttons are missing, compare the browser address with `FORTY_TWO_ORIGIN`. If 42 rejects the redirect, check the full callback URL from step 1. After replacing the secret, run `make down` followed by `make up` to mount the new file.
+
+To link an existing account, sign in with your password and open **Edit profile**. Shared demo accounts cannot link.
+
+#### How the code works
+
+- [FortyTwo.tsx](frontend/src/components/FortyTwo.tsx) tells the backend which button you clicked. The [controller](backend/src/auth/forty-two.controller.ts) remembers the action and gives your browser a temporary, secure HttpOnly cookie. The browser goes to 42 with a random value called `state`.
+- 42 sends the browser back with a short-lived code. The backend checks the cookie and state together and consumes that request once. [FortyTwoService](backend/src/auth/forty-two.service.ts) exchanges the code and application secret for a token directly with 42. It uses that token to read your profile once. The app does not save the token.
+- Registration takes your email from 42. [FinishRegistration](frontend/src/pages/FinishRegistration.tsx) lets you confirm or change the suggested username. Only then does the backend create the user. Pending requests live in memory on one backend for up to ten minutes per step. If the backend restarts, start again.
+- Login looks up the unique 42 ID. Matching email addresses never grant access or merge accounts. Linking requires the same signed-in session that confirmed the password. Both login methods issue the usual session cookie, which the app and game sockets already understand.
+
+### Public API demo (#99)
+
+On your profile, open **API key** below recent matches to create, copy, replace or revoke a key. With your login cookie, `GET /api/users/me/api-keys` returns the active key's creation time as `createdAt`, or `null` in that field if no key is active.
+
+Open `/api/public/docs` on the site for Swagger UI, or fetch `/api/public/docs-json` for OpenAPI. Use **Authorize** with the raw key. Only the five v1 operations take `X-API-Key`. A login cookie is required to issue or revoke a key and to fetch uploaded avatars.
+
+Each account has one key. Issuing another replaces it immediately. Save the secret when it is returned because the server only stores its SHA-256 digest. Logging out leaves the key active. The five operations share 60 requests per minute per account, including after rotation. On `429`, wait the number of seconds in `Retry-After`. The single backend process keeps these counters in memory and resets them on restart.
+
+Run this Bash example with curl 7.82+, OpenSSL and jq. Set `BASE` to the URL printed by `make up`. Use `-k` only for the local development certificate. The demo creates two accounts, revokes both keys and removes its temporary cookies.
+
+```bash
+(
+set -euo pipefail
+BASE=https://localhost
+API="$BASE/api"
+V1="$API/public/v1"
+KEYS="$API/users/me/api-keys"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+
+# Use fresh usernames and a throwaway password for each run.
+suffix=$(date +%s)
+password=$(openssl rand -hex 16)
+account() {
+  jq -nc --arg name "$1$suffix" --arg password "$password" \
+    '{username:$name, email:($name+"@example.com"), password:$password}'
+}
+alice=$(account alice)
+bob=$(account bob)
+A=$(curl -kfsS "$API/auth/register" --json "$alice" | jq -er .id)
+B=$(curl -kfsS "$API/auth/register" --json "$bob" | jq -er .id)
+
+# Log in (200), then use each HttpOnly cookie to issue a key (201).
+curl -k -c cookies.txt -fsS "$API/auth/login" --json "$(jq 'del(.username)' <<<"$alice")"
+curl -k -c bob.txt -fsS "$API/auth/login" --json "$(jq 'del(.username)' <<<"$bob")"
+KEY=$(curl -kfsS -b cookies.txt -X POST "$KEYS" | jq -er .key)
+BOB_KEY=$(curl -kfsS -b bob.txt -X POST "$KEYS" | jq -er .key)
+
+# Look up Bob (200), send a request (201), and accept it from Bob's side (201).
+curl -kfsS -H "X-API-Key: $KEY" "$V1/users/$B" | jq
+curl -kfsS -w '%{http_code}\n' -H "X-API-Key: $KEY" -X POST "$V1/friends/$B"
+curl -kfsS -w '%{http_code}\n' -H "X-API-Key: $BOB_KEY" -X POST "$V1/friends/$A"
+curl -kfsS -H "X-API-Key: $KEY" "$V1/friends" | jq '.friends'  # 200, includes Bob
+
+# Rename Alice (200) and remove the friendship (204).
+curl -kfsS -H "X-API-Key: $KEY" -X PUT "$V1/users/me" \
+  --json "$(jq -nc --arg u "new$suffix" '{username:$u}')" | jq
+curl -kfsS -w '%{http_code}\n' -H "X-API-Key: $KEY" -X DELETE "$V1/friends/$B"
+
+# Revoke both keys (204). A revoked key gets 401.
+curl -kfsS -w '%{http_code}\n' -b cookies.txt -X DELETE "$KEYS"
+curl -kfsS -w '%{http_code}\n' -b bob.txt -X DELETE "$KEYS"
+curl -ksS -o /dev/null -w '%{http_code}\n' -H "X-API-Key: $KEY" "$V1/friends"
+)
+```
 
 ### Directory Structure
 
 ```text
 ft_transcendence/
 ├── frontend/          # React (Vite) + TypeScript + Tailwind CSS
-├── backend/           # NestJS + Prisma 7 (auth, users, game, chat, friends)
+├── backend/           # NestJS + Prisma 7 (auth, users, game, chat, friends, presence, leaderboard, public API)
 ├── shared/            # Zod contracts for game state and socket events
-├── proxy/Caddyfile    # HTTPS reverse proxy
+├── proxy/             # Caddy configuration and startup script
 ├── .forgejo/          # Issue templates and CI workflows
 ├── .github/           # GitHub issue redirect to Forgejo
 ├── docker-compose.yml # Frontend, backend, database, and HTTPS proxy
@@ -76,15 +222,13 @@ ft_transcendence/
 
 ## Team Information
 
-> **5-Person Team Note:** Members hold dual roles (combining a management/lead role with active Developer responsibilities).
-
-| Login | Assigned Role(s) |
-| --- | --- |
-| **hasaliho** | Not assigned |
-| **vpoka** | Not assigned |
-| **johuber** | Not assigned |
-| **kmashkoo** | Not assigned |
-| **kmautner** | Not assigned |
+| Login | Assigned Role(s) | Internal Title | Responsibilities |
+| --- | --- | --- | --- |
+| **hasaliho** | Technical Architect | Lufthamza | Coordinate the backend architecture and how the services work together. Maintain the development environment, CI, authentication and real-time game server. |
+| **vpoka** | Scrum Master | ViktorGPT | Coordinate planning and follow up on blockers. Maintain game rules, CPU opponents, player presence and 42 sign-in. |
+| **johuber** | Product Owner | Overworked | Prioritize player-facing features and check completed flows against the game rules. Own the lobby, in-game display, social drawer and leaderboard interface. |
+| **kmashkoo** | Developer | Dj Khaled | Connect gameplay to the 3D scene, physics and audio. Build the application shell, account screens and achievement views. |
+| **kmautner** | Developer | Der Brötler | Design the database and maintain the user, friendship and match records. Build the 3D models for the table, shotgun and shells. |
 
 ---
 
@@ -92,8 +236,8 @@ ft_transcendence/
 
 * **Task Tracking:** [Forgejo Issues](https://git.42austria.org/hasaliho/ft_transcendence/issues). The GitHub repository is a mirror and redirects issue creation there.
 * **Wiki:** [Forgejo Wiki](https://git.42austria.org/hasaliho/ft_transcendence/wiki) (setup, git workflow, game mechanics, socket contracts).
-* **Communication Channel:** `[TODO]`
-* **Meeting Schedule:** `[TODO]`
+* **Communication Channel:** Discord (private server)
+* **Meeting Schedule:** Friday 17h00
 * **Git Workflow:** Work on `feat/*` (etc.) from `dev` → PR + review into `dev`; promote stable `dev` → `main`. See [Git & Branching Workflow](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Git-Workflow).
 
 ---
@@ -102,74 +246,139 @@ ft_transcendence/
 
 | Layer | Technology | Status | Why We Chose It |
 | --- | --- | --- | --- |
-| **Frontend** | React (Vite) + TypeScript | In the repo | Unified language with the backend; pairs with React Three Fiber later. |
+| **Frontend** | React (Vite) + TypeScript | In the repo | Unified language with the backend; renders the Three.js game scene. |
 | **Styling** | Tailwind CSS | In the repo | Utility styling for the UI. |
-| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, and `friends` exist. Only health and the dev user list are implemented. |
+| **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, `friends`, `presence`, `leaderboard` and `public-api` exist. Health, auth (`/api/auth/register`, `login`, `logout`, `session`, `me`), profile updates (`PATCH /api/users/me`, include `currentPassword` when changing email), avatar uploads (`POST /api/users/me/avatar`, PNG/JPG/WEBP up to 2 MiB and 16 megapixels, each side 2–16384 px, static images only, saved as WebP up to 512 px, five attempts per minute per user), direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`), real-time user presence (`presence:update` plus presence on user/friend/chat responses), stats, match history, leaderboards, achievements and the public API are implemented. |
 | **Database & ORM** | PostgreSQL + Prisma 7 | In the repo | Schema, initial migration, and seed run on startup. |
 | **Validation** | Zod | In the repo | Shared game-state and socket-event contracts in `shared/`. |
-| **HTTPS** | Caddy | In the repo | Terminates TLS on `https://localhost` and proxies `/api` and `/socket.io` to Nest. |
-| **3D Graphics** | Three.js (`@react-three/fiber`) | Not started | Low-poly tabletop and PS1 shaders. |
-| **Real-Time** | Socket.io | Not started | Event names and payloads are defined in `shared/`. No gateway is installed. |
+| **Auth** | bcrypt, JWT (`@nestjs/jwt`) and optional 42 OAuth | In the repo | Passwords are hashed with bcrypt. Password and [42 login](#optional-42-login) share the same session mechanism. An `HttpOnly`, `Secure`, `SameSite=Lax` cookie holds the JWT. On page load, `GET /api/auth/session` returns the user or 204 for a guest. The protected `/api/auth/me` route still requires a valid session. |
+| **Testing** | Vitest + Supertest | In the repo | Unit tests, Socket.IO gateway tests with real clients, and e2e tests against a real Postgres test database. |
+| **HTTPS** | Caddy | In the repo | Terminates TLS for `localhost` and `PUBLIC_HOST` on container port 443 and proxies `/api` and `/socket.io` to Nest. |
+| **3D Graphics** | Three.js | In the repo | Low-poly tabletop, PS1 shaders, GLTF models, Rapier physics. |
+| **Real-Time** | Socket.io | In the repo | `GameGateway` with lobby rooms; a full room starts a match on the real `GameEngine` (#18) using ordered `game:updates` batches and `game:snapshot` on reconnect, and leaving mid-match forfeits via a `match_end` update (#19). `game:shoot` plays a best of 3 with immediate round progression and alternating round openers (#56). The server enforces a turn clock and a cumulative away budget per player, with automatic timeout shots and forfeits (#78). Only logged-in users connect: the handshake checks the session cookie (#41). Event names and payloads are defined in `shared/`. |
 
 ---
 
 ## Database Schema
 
-v1 lives in `backend/prisma/schema.prisma`. `docker compose up` applies `backend/prisma/migrations/20261022083000_init` and seeds the five users.
+We chose PostgreSQL because a match, its players and their statistics need to stay consistent. Foreign keys link records to the right accounts, and a transaction lets the recorder save a result and update the players’ counters together. Prisma provides a typed client and versioned migrations.
 
-* `User`: id, email, username, passwordHash, optional avatarUrl, wins, losses
-* `Friendship`: requester, addressee, status (`PENDING`, `ACCEPTED`, `BLOCKED`)
-* `Match`: player1, optional player2, status, optional winner
-* `RoundLog`: match, round number, shooter, target, shell (`LIVE` or `BLANK`), whether the round ended
-* `ChatMessage`: sender, recipient, content, timestamp
+The [Prisma schema](backend/prisma/schema.prisma) defines six tables. The types below use Prisma notation. A trailing `?` means the field can be null. The `id` fields on `User`, `Match` and `ChatMessage` are string primary keys with UUID defaults.
+
+| Table | Key fields and types | Relationships and constraints |
+| --- | --- | --- |
+| `User` | `id String`, `email String`, `username String`, `passwordHash String?`, `fortyTwoId String?`, `avatarUrl String?`, `seedLogin String?`, `lastOnline DateTime?` | Email, username and any linked 42 ID are unique. Accounts can use a password, 42 login or both. A user can have many matches, friendships and messages, plus at most one API key row and one statistics row. |
+| `ApiKey` | `userId String`, `keyHash String`, `createdAt DateTime`, `revokedAt DateTime?` | `userId` is both the primary key and a foreign key to `User.id`. Rotating a key replaces the unique digest in the same row. |
+| `Friendship` | `requesterId String`, `targetId String`, `status FriendshipStatus` | Both IDs reference users. Each ordered pair is unique. Its status is `PENDING`, `ACCEPTED` or `BLOCKED`. |
+| `ChatMessage` | `id String`, `senderId String`, `recipientId String`, `content String`, `system Json?`, `createdAt DateTime`, `readAt DateTime?` | Each message links a sender to a recipient. A conversation includes messages in both directions. The history limit is 200 messages per conversation and 30 days. |
+| `Match` | `id String`, `seed Int`, `player1Id String?`, `player2Id String?`, `winnerId String?`, `isBotMatch Boolean`, `status MatchStatus`, `startedAt DateTime`, `finishedAt DateTime?` | All three user references are optional. A CPU has no user row. Deleting a user clears their references and preserves the match. |
+| `Stats` | `userId String`, with `Int` counters for `gamesWon`, `gamesLost`, `shotsFired` and `playtime` (seconds) | `userId` is a unique foreign key to `User.id`. Each counter has separate `sp_` and `mp_` fields for CPU and multiplayer matches, such as `sp_gamesWon` and `mp_gamesWon`. |
+
+On startup the backend applies pending migrations and seeds five demo accounts. The unique `seedLogin` identifies each demo account even after a profile edit. Restarting resets its password to `SEED_USER_PASSWORD`. If you change a demo account’s email, sign in with the new address.
 
 ---
 
 ## Features List
 
-*(🚧 **TODO:** Fill in as features are completed and assign the respective team member logins.)*
-
 | Feature | Status | Assigned Member(s) | Description |
 | --- | --- | --- | --- |
-| Core Game Logic Prototype | ⏳ Planned | Not assigned | Hidden shell order, public counts, HP damage, self/opponent targeting (see wiki). |
-| Authentication & Users | ⏳ Planned | Not assigned | Sign up, login (hashed/salted), profiles, and avatars. |
-| 3D Tabletop UI | ⏳ Planned | Not assigned | Three.js scene and PS1 post-processing shaders. |
-| Multiplayer & WebSockets | ⏳ Planned | Not assigned | Remote 1v1 matchmaking and disconnect handling. |
-| AI Opponent | ⏳ Planned | Not assigned | Single-player AI opponent logic. |
-| Chat & Friends System | ⏳ Planned | Not assigned | Direct messaging, friend list, and online status. |
-| Privacy Policy & ToS | ⏳ Planned | Not assigned | Mandatory accessible legal pages. |
+| Core Game Logic | ✅ Done | vpoka | Hidden shell order, public counts, HP damage, self/opponent targeting, best-of-3 rounds (see wiki). |
+| Authentication & Users | ✅ Done | hasaliho, kmashkoo | Sign up, login (bcrypt), logout, `/me` with an HttpOnly JWT cookie (#21); sockets authenticate with the same cookie (#41); login/register UI (#29); profile editing and avatar upload (#30); profile page (#103). |
+| Optional 42 login | ✅ Done | vpoka | Register or sign in with 42, or link a 42 identity to an existing account after confirming its password. See [setup](#optional-42-login). |
+| 3D Tabletop UI | ✅ Done | kmashkoo (rendering), kmautner (3D models) | Three.js scene, PS1 post-processing shaders, GLTF models and Rapier physics. |
+| Multiplayer & WebSockets | ✅ Done | hasaliho, johuber, vpoka, kmashkoo | Lobby rooms, match start when a room fills, forfeit and room close on leave (#19); `game:shoot` through a match to the end (#56); 45 s turn clock and 30 s away time per match across drops (#25, #78); reconnect snapshot; one seat per user across tabs (#41). |
+| AI Opponent | ✅ Done | vpoka | Five difficulties (`easy`, `normal`, `hard`, `gambler`, `clueless`) with human-like pacing. |
+| Chat & Friends System | ✅ Done | hasaliho (chat), kmautner (friends), johuber (ui/ux), vpoka (presence), kmashkoo (chat reconnection) | Direct messages with persisted history (#33, #35); friends list, requests and blocking (#22); chat & friends drawer with game invites; presence in profiles, friends lists and chat (#34, #167). |
+| Public API | ✅ Done | hasaliho | Five key-authenticated operations, rate limiting and [Swagger docs](#public-api-demo-99) (#99). |
+| Stat tracking & leaderboards | ✅ Done | kmautner, johuber, kmashkoo, hasaliho | Match persistence, user stats, match history, leaderboards and achievements. |
+| Privacy Policy & ToS | ✅ Done | johuber | Mandatory accessible legal pages. |
 
 ---
 
-## Modules (Target Roadmap)
+## Modules
 
-*(🚧 **TODO:** Confirm final modules during development. Minimum required: **14 points** | Max bonus: **+5 points**.)*
+### Points Summary
 
-| Category | Module Name | Type | Points | Status | Assigned Member(s) | Implementation Notes |
-| --- | --- | --- | --- | --- | --- | --- |
-| **Web** | Frontend + Backend Frameworks | Major | 2 | 🚧 Scaffolded | All | React (Vite) + NestJS apps are running. No product screens yet. |
-| **Web** | Real-time features (WebSockets) | Major | 2 | ⏳ Planned | `[TODO]` | Zod event contracts only. Socket.io is not installed. |
-| **Web** | User interaction (Chat, Profiles, Friends) | Major | 2 | ⏳ Planned | `[TODO]` | Direct chat, profiles, friend list |
-| **Web** | Use an ORM for the database | Minor | 1 | 🚧 Scaffolded | `[TODO]` | Prisma 7, PostgreSQL, migration, and seed. |
-| **Gaming** | Complete web-based game | Major | 2 | ⏳ Planned | `[TODO]` | *Point Blank* 1v1 tabletop game |
-| **Gaming** | Remote players | Major | 2 | ⏳ Planned | `[TODO]` | Live 1v1 across separate computers + reconnect |
-| **Gaming** | Advanced 3D graphics | Major | 2 | ⏳ Planned | `[TODO]` | Three.js + PS1 dithering shaders |
-| **AI** | AI Opponent for games | Major | 2 | ⏳ Planned | `[TODO]` | Single-player probability AI |
-| **User Mgmt** | Standard user management | Major | 2 | ⏳ Planned | `[TODO]` | Profile updates, avatars, online status |
-| **User Mgmt** | Game statistics & match history | Minor | 1 | ⏳ Planned | `[TODO]` | Wins/losses, match logs, leaderboard |
-| **TOTAL** | **Target Points** |  | **18 pts** | *(14 Req + 4 Bonus)* |  |  |
+| Category | Major modules (2 pts each) | Minor modules (1 pt each) | Points |
+| --- | ---: | ---: | ---: |
+| Core modules | 6 | 2 | 14 |
+| Bonus modules | 2 | 1 | 5 |
+| Additional implemented modules | 1 | 2 | 4 |
+| **Total implemented** | **9** | **5** | **23** |
+
+The **maximum score is 19 module points**. Evaluators must validate 14 points before awarding up to 5 bonus points. Only fully functional modules count. We excluded gamification and game customization from the total.
+
+### Core demonstration · 14 points proposed
+
+Six major modules and two minor modules cover the game, remote play and the web application that supports them.
+
+| Module | Type and points | Why we chose it | How it works | Contributors |
+| --- | --- | --- | --- | --- |
+| Web · Frontend and backend frameworks | Major · 2 | The lobby, game and social features share player data and need consistent interfaces. | React renders the screens. NestJS organizes the server into modules. Both use shared TypeScript contracts. | All five members |
+| Web · Real-time features | Major · 2 | Both players need to see the same turn and outcome as soon as a shot resolves. | Authenticated Socket.IO connections receive ordered updates for their room. A snapshot restores the match after reconnection. | hasaliho, vpoka, johuber, kmashkoo |
+| Web · User interaction | Major · 2 | Players need a way to find opponents and arrange rematches. | Profiles identify players. Friend requests, removal and blocking manage contacts. Direct messages keep the conversation available after a reload. | kmautner, hasaliho, kmashkoo, johuber, vpoka |
+| Web · Public API | Major · 2 | External clients can look up players and manage friendships without handling a browser session on each request. | [Five documented operations](#public-api-demo-99) use an API key and share a limit of 60 requests per minute per account. | hasaliho |
+| Web · ORM | Minor · 1 | Everyone needs the same tables and relationships after a fresh install or upgrade. | Prisma generates the TypeScript client from one schema and applies versioned migrations to PostgreSQL on startup. | kmautner, hasaliho |
+| Web · Custom design system | Minor · 1 | Common actions and status indicators should look and behave consistently across screens. | The [component library](frontend/src/components/ui/README.md) includes more than ten reusable components, shared color and typography settings, and original icons. | hasaliho, kmashkoo, vpoka |
+| Gaming · Complete web-based game | Major · 2 | Choosing a target with incomplete information gives both players a meaningful decision on every turn. | The server keeps shell order hidden, resolves shots and tracks HP. The first player to win two rounds wins the match. | vpoka, hasaliho, johuber, kmashkoo, kmautner |
+| Gaming · Remote players | Major · 2 | Two players should be able to finish a match on separate computers even after a brief outage. | [LAN play](#play-on-two-computers) uses HTTPS. A 45-second turn clock limits stalling, and each player has 30 seconds of disconnected time across the match. | hasaliho, johuber, kmashkoo |
+
+### Bonus demonstration · up to 5 additional points
+
+| Module | Type and points | Why we chose it | How it works | Contributors |
+| --- | --- | --- | --- | --- |
+| Gaming · Advanced 3D graphics | Major · 2 | Seeing the table, shells and shotgun makes the consequences of each choice visible. | Three.js renders the custom models. Rapier handles physics. A shader reduces color precision and applies ordered dithering for the retro look. | kmashkoo, kmautner |
+| AI · Game opponent | Major · 2 | Players can practice when a second person is unavailable. | Five CPU presets use public match information. For example, Normal compares the remaining shell counts, while Gambler also weighs HP, the score and consecutive blanks fired at itself. | vpoka, hasaliho |
+| User Management · Game statistics and match history | Minor · 1 | Players can review recent opponents and compare their progress against people and the CPU separately. | The recorder stores results and counters. Profiles show opponents, dates and outcomes. Achievement progress and leaderboards use those statistics. | kmautner, kmashkoo, johuber, hasaliho |
+
+### Additional implemented modules · 4 points
+
+| Module | Type and points | Why we chose it | How it works | Contributors |
+| --- | --- | --- | --- | --- |
+| User Management · Standard user management | Major · 2 | A recognizable profile and live status help friends decide whom to invite. | Users can edit profiles and upload avatars. Initials appear when no image is set. Profiles, friends lists and chat display presence. A two-account demo can show how an online friend’s status changes when they enter a match. | hasaliho, kmashkoo, kmautner, vpoka, johuber |
+| User Management · Remote authentication | Minor · 1 | Players can use their 42 identity without setting another password. | The backend exchanges the OAuth code with 42 and signs users in by their unique 42 ID. A live demo requires a [configured 42 application](#optional-42-login). | vpoka |
+| Gaming · Advanced chat | Minor · 1 | Players can arrange a game from an existing conversation. | Chat supports invitations, blocking, profile links and saved history. The chat thread shows match notifications, typing indicators and read receipts (#184). | hasaliho, johuber, kmautner, vpoka, kmashkoo |
+
+### Incomplete modules · excluded from the total
+
+| Module | Potential value | Why we chose it | Implementation and limits | Contributors |
+| --- | --- | --- | --- | --- |
+| Gaming · Gamification | Minor · 1 | Milestones give players goals across matches. | Achievements and leaderboards use saved statistics. Progress bars show the next milestone. We count these as two qualifying mechanics and leave the point out until we can demonstrate a third. | kmashkoo, kmautner, johuber |
+| Gaming · Game customization | Minor · 1 | Adjustable HP and round limits would let players choose shorter or longer matches. | The engine accepts starting HP, round limits and shell ranges. Players cannot change these settings in the UI. | vpoka |
 
 ---
 
 ## Individual Contributions
 
-*(🚧 **TODO:** Document each team member's specific features, modules, and technical challenges overcome as the project progresses.)*
+### hasaliho
 
-* **hasaliho:** `[TODO]`
-* **vpoka:** `[TODO]`
-* **johuber:** `[TODO]`
-* **kmashkoo:** `[TODO]`
-* **kmautner:** `[TODO]`
+Set up Docker and CI, built authentication and session handling, connected lobby rooms to live matches, and implemented the turn clock and reconnect rules. Also worked on direct messages, profile editing, avatars, the design system and the public API.
+
+**Campus setup.** On a campus PC, rootless Docker rejected the host user ID during the image build and could not bind port 443. The startup script now detects the Docker mode, maps the container user to the host account and selects ports 8080 and 8443 for rootless Docker. Both environments use `make up`. ([PR #135](https://git.42austria.org/hasaliho/ft_transcendence/pulls/135))
+
+### vpoka
+
+Built the game engine, integrated it with the game gateway, implemented the CPU opponents and introduced the game event bus. Added 42 registration, login and account linking. Implemented presence tracking on the server and in the UI, fixed friendship races and upgraded dependencies.
+
+**Concurrent friend requests.** A delayed acceptance could undo a block. The service now accepts only requests that are still pending and replaces a friendship with a block in one transaction. Tests use PostgreSQL row locks to reproduce competing requests. ([PR #143](https://git.42austria.org/hasaliho/ft_transcendence/pulls/143))
+
+### johuber
+
+Built the lobby, in-game display, client socket state, match results, social drawer and leaderboard page. Wrote the Privacy Policy and Terms of Service pages.
+
+**A result without a running match.** When a second tab took over a game, it could receive only the final event if the server failed to send the match snapshot. The tab stayed on the waiting screen. The client now accepts that result when it has no conflicting match and displays a way back to the lobby. Tests cover both the missing snapshot and events from unrelated matches. ([PR #126](https://git.42austria.org/hasaliho/ft_transcendence/pulls/126))
+
+### kmashkoo
+
+Built the Three.js scene, retro rendering effects, physics and audio. Connected the scene to live gameplay and implemented the app shell, styling, login, registration, profiles and achievements.
+
+**Cleaning up a 3D scene.** Leaving a scene could try to free a physics world twice, and one cleanup error could prevent the remaining resources from being released. The physics cleanup now checks whether the world was already freed or failed. The scene handles each cleanup step separately so the remaining steps still run. ([PR #179](https://git.42austria.org/hasaliho/ft_transcendence/pulls/179))
+
+### kmautner
+
+Designed the Prisma schema and built the user and friendship APIs, match recording, replay logs and initial leaderboard backend. Created the shotgun, shell and table models, removed the development user endpoint and contributed to the documentation.
+
+**Recording CPU matches.** CPU opponents have game IDs but no database accounts. The recorder stores a null user reference for a CPU, marks the match with `isBotMatch` and updates only the human player’s single-player counters. This keeps practice results separate from multiplayer records. ([PR #110](https://git.42austria.org/hasaliho/ft_transcendence/pulls/110))
 
 ---
 
@@ -181,13 +390,14 @@ v1 lives in `backend/prisma/schema.prisma`. `docker compose up` applies `backend
 * [TypeScript Handbook](https://www.typescriptlang.org/docs/)
 * [React Documentation](https://react.dev/)
 * [NestJS Documentation](https://docs.nestjs.com/)
-* [Three.js](https://threejs.org/docs/) & [React Three Fiber](https://r3f.docs.pmnd.rs/)
+* [Three.js](https://threejs.org/docs/) & [Rapier physics](https://rapier.rs/docs/)
 * [Prisma ORM](https://www.prisma.io/docs)
 
 ### AI Usage Disclosure
 
 In accordance with the `ft_transcendence` subject guidelines, AI tools are used during this project for:
 
-* **Initial Research & Planning:** Comparing tech stack options against the Version 21.2 subject requirements and structuring the initial `README.md` skeleton.
+* **Initial Research & Planning:** Comparing technology options against the version 21.2 subject, outlining the README and reviewing the evaluation requirements.
+* **Documentation:** Drafting team responsibilities, the database overview, module justifications and challenge summaries from the schema and repository history.
 * **Learning & Onboarding:** Assisting team members transitioning from C/C++ to TypeScript and modern web frameworks.
 * *All code and architecture decisions are reviewed, tested, and understood by the team.*

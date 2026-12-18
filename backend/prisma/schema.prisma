@@ -1,104 +1,134 @@
 generator client {
-  provider     = "prisma-client"
-  output       = "../src/generated/prisma"
-  moduleFormat = "cjs"
+	provider	 = "prisma-client"
+	output		 = "../src/generated/prisma"
+	moduleFormat = "cjs"
 }
 
 datasource db {
-  provider = "postgresql"
+	provider	 = "postgresql"
+	relationMode = "foreignKeys"
 }
 
+// ---------- Enums ----------
+
 enum FriendshipStatus {
-  PENDING
-  ACCEPTED
-  BLOCKED
+	PENDING
+	ACCEPTED
+	BLOCKED
 }
 
 enum MatchStatus {
-  PENDING
-  IN_PROGRESS
-  FINISHED
-  ABORTED
+	STARTING
+	IN_PROGRESS
+	FINISHED
+	ABORTED
 }
 
-enum ShellType {
-  LIVE
-  BLANK
-}
+// ---------- Models ----------
 
 model User {
-  id           String   @id @default(uuid())
-  email        String   @unique
-  username     String   @unique
-  passwordHash String
-  avatarUrl    String?
-  wins         Int      @default(0)
-  losses       Int      @default(0)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+	id				String		@id @default(uuid())
+	email			String		@unique
+	username		String		@unique
+	// Original demo login, independent of the editable username and email.
+	seedLogin		String?		@unique
+	passwordHash	String?
+	fortyTwoId		String?		@unique
+	avatarUrl		String?
+	created			DateTime	@default(now())
+	updated			DateTime	@updatedAt @default(now())
+	lastOnline		DateTime?
+	apiKey			ApiKey?
 
-  friendshipsRequested Friendship[]  @relation("FriendshipRequester")
-  friendshipsReceived  Friendship[]  @relation("FriendshipAddressee")
-  matchesAsPlayer1     Match[]       @relation("MatchPlayer1")
-  matchesAsPlayer2     Match[]       @relation("MatchPlayer2")
-  matchesWon           Match[]       @relation("MatchWinner")
-  roundsShot           RoundLog[]    @relation("RoundShooter")
-  roundsTargeted       RoundLog[]    @relation("RoundTarget")
-  messagesSent         ChatMessage[] @relation("ChatSender")
-  messagesReceived     ChatMessage[] @relation("ChatRecipient")
+	matchPlayer1		Match[]			@relation("matchPlayer1")
+	matchPlayer2		Match[]			@relation("matchPlayer2")
+	matchWinner			Match[]			@relation("matchWinner")
+	friendsTo			Friendship[]	@relation("friendsTo")
+	friendsFrom			Friendship[]	@relation("friendsFrom")
+	messagesSent		ChatMessage[]	@relation("ChatSender")
+	messagesreceived	ChatMessage[]	@relation("ChatRecipient")
+	stats				Stats?			@relation("stats")
 }
 
-model Friendship {
-  id          String           @id @default(uuid())
-  requesterId String
-  addresseeId String
-  status      FriendshipStatus @default(PENDING)
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
-
-  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id])
-  addressee User @relation("FriendshipAddressee", fields: [addresseeId], references: [id])
-
-  @@unique([requesterId, addresseeId])
+model ApiKey {
+	userId		String		@id
+	keyHash		String		@unique
+	createdAt	DateTime	@default(now())
+	revokedAt	DateTime?
+	user		User		@relation(fields: [userId], references: [id], onDelete: Cascade)
 }
+
+// ---------- Matches ----------
 
 model Match {
-  id         String      @id @default(uuid())
-  player1Id  String
-  player2Id  String?
-  status     MatchStatus @default(PENDING)
-  winnerId   String?
-  createdAt  DateTime    @default(now())
-  finishedAt DateTime?
+	id			String			@id @default(uuid())
+	seed		Int
+	player1Id	String?
+	player2Id	String?
+	isBotMatch	Boolean			@default(true)
+	status		MatchStatus		@default(STARTING)
+	winnerId	String?
+	startedAt	DateTime		@default(now())
+	finishedAt	DateTime?
 
-  player1 User       @relation("MatchPlayer1", fields: [player1Id], references: [id])
-  player2 User?      @relation("MatchPlayer2", fields: [player2Id], references: [id])
-  winner  User?      @relation("MatchWinner", fields: [winnerId], references: [id])
-  rounds  RoundLog[]
+	player1		User?	@relation("matchPlayer1", fields: [player1Id], references: [id], onDelete: SetNull)
+	player2		User?	@relation("matchPlayer2", fields: [player2Id], references: [id], onDelete: SetNull)
+	winner		User?	@relation("matchWinner", fields: [winnerId], references: [id], onDelete: SetNull)
 }
 
-model RoundLog {
-  id          String    @id @default(uuid())
-  matchId     String
-  roundNumber Int
-  shooterId   String
-  targetId    String
-  shell       ShellType
-  roundEnded  Boolean
-  createdAt   DateTime  @default(now())
+// ---------- Friendships ----------
 
-  match   Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
-  shooter User  @relation("RoundShooter", fields: [shooterId], references: [id])
-  target  User  @relation("RoundTarget", fields: [targetId], references: [id])
+model Friendship {
+	requesterId	String
+	targetId	String
+	status		FriendshipStatus	@default(PENDING)
+	created		DateTime			@default(now())
+	updated		DateTime			@updatedAt
+
+	requester	User	@relation("friendsTo", fields: [requesterId], references: [id], onDelete: Cascade)
+	target		User	@relation("friendsFrom", fields: [targetId], references: [id], onDelete: Cascade)
+
+	@@unique([requesterId, targetId])
+	@@index([targetId, status])
 }
+
+// ---------- Direct messages ----------
 
 model ChatMessage {
-  id          String   @id @default(uuid())
-  senderId    String
-  recipientId String
-  content     String
-  createdAt   DateTime @default(now())
+	id			String		@id @default(uuid())
+	senderId	String
+	recipientId	String
+	content		String
+	// Server-authored match notification. Ordinary DMs have no system payload.
+	system		Json?
+	readAt		DateTime?
+	createdAt	DateTime	@default(now())
 
-  sender    User @relation("ChatSender", fields: [senderId], references: [id])
-  recipient User @relation("ChatRecipient", fields: [recipientId], references: [id])
+	sender		User	@relation("ChatSender", fields: [senderId], references: [id], onDelete: Cascade)
+	recipient	User	@relation("ChatRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+	// A conversation's history is both directions of (senderId, recipientId), newest first;
+	// the second index finds the conversations where I only ever received
+	@@index([senderId, recipientId, createdAt])
+	@@index([recipientId, createdAt])
+	// The cleanup deletes by age alone
+	@@index([createdAt])
+}
+
+// ---------- Stats ----------
+
+model Stats {
+	userId		String	@unique
+
+	sp_gamesWon		Int		@default(0)
+	sp_gamesLost	Int		@default(0)
+	sp_shotsFired	Int		@default(0)
+	sp_playtime		Int		@default(0)
+
+	mp_gamesWon		Int		@default(0)
+	mp_gamesLost	Int		@default(0)
+	mp_shotsFired	Int		@default(0)
+	mp_playtime		Int		@default(0)
+
+	user	User	@relation("stats", fields: [userId], references: [id], onDelete: Cascade)
 }

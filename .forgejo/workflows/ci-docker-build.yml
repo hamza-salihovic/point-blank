@@ -3,10 +3,18 @@ name: CI - Docker Compose Build Verification
 on:
   pull_request:
     paths:
+      - 'Makefile'
+      - 'docker-dev.sh'
       - 'docker-compose.yml'
       - '**/Dockerfile'
+      - '.dockerignore'
       - '**/package*.json'
       - '.env.example'
+      - '**/docker-entrypoint.sh'
+      - 'docker-install-deps.sh'
+      - 'proxy/Caddyfile'
+      - '.forgejo/scripts/check-dev-stack.mjs'
+      - '.forgejo/scripts/check-workspace-volumes.mjs'
 
 jobs:
   docker-build:
@@ -21,5 +29,30 @@ jobs:
       - name: Test Docker Compose Configuration
         run: docker compose config --quiet
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check Regular and Rootless Docker Settings
+        run: node .forgejo/scripts/check-dev-stack.mjs
+
+      # The bind mount hides <workspace>/node_modules from the image unless a volume covers it
+      - name: Check Workspace node_modules Volumes
+        run: docker compose config --format json | node .forgejo/scripts/check-workspace-volumes.mjs
+
       - name: Build All Images
         run: docker compose build --parallel
+
+      # The build above runs as 1000:1000, which the base image already names node. A campus
+      # account on regular Docker gets a high UID, and the Dockerfile has to add a dev user for it.
+      - name: Check the Dev Image With a Campus UID
+        run: |
+          docker build --build-arg HOST_UID=102274 --build-arg HOST_GID=4224 -t pointblank-dev:campus-uid .
+          docker run --rm pointblank-dev:campus-uid sh -ec '
+            test "$(id -u):$(id -g) $(whoami)" = "102274:4224 dev"
+            node -e "const u = require(\"node:os\").userInfo(); if (u.username !== \"dev\" || u.homedir !== \"/home/dev\") process.exit(1)"
+            for dir in /home/dev /npm-cache /avatars /app/node_modules /app/backend/node_modules /app/backend/src/generated; do
+              test -O "$dir" && test -G "$dir"
+            done
+          '

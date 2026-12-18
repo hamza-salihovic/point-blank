@@ -17,7 +17,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
 
       - name: Install Root & Workspace Dependencies
@@ -34,3 +34,33 @@ jobs:
         env:
           DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
         run: npx prisma generate
+
+      # Throwaway database Prisma replays the migrations into for the drift check.
+      # Installed inside the job container: this runner can't reach `services:` containers.
+      - name: Start Postgres
+        run: |
+          SUDO=$(command -v sudo || true)
+          $SUDO apt-get update -qq
+          $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql > /dev/null
+          $SUDO service postgresql start
+          $SUDO su postgres -c "psql -q -c \"CREATE USER ci WITH SUPERUSER PASSWORD 'ci';\""
+          $SUDO su postgres -c "createdb -O ci shadow"
+          pg_isready -h localhost -p 5432
+
+      - name: Check Migrations Match Schema
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+          SHADOW_DATABASE_URL: postgresql://ci:ci@localhost:5432/shadow
+        run: |
+          set +e
+          npx prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema prisma/schema.prisma \
+            --exit-code
+          code=$?
+          # 2 = schema and migrations differ; anything else non-zero is a Prisma/connection error shown above
+          if [ "$code" -eq 2 ]; then
+            echo "::error::schema.prisma has changes without a migration. Run: npx prisma migrate dev --name <change>"
+          fi
+          exit $code
