@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "../src/generated/prisma/client";
+import { BCRYPT_ROUNDS } from "../src/auth/auth.service"
 
 config({ path: resolve(process.cwd(), "../.env") });
 
@@ -23,24 +24,28 @@ const adapter = new PrismaPg({ connectionString });
 const prisma = new PrismaClient({ adapter });
 
 async function main(): Promise<void> {
-  const passwordHash = await bcrypt.hash(seedPassword, 12);
+  const hashes: string[] = [];
+  for (let i = 0; i < LOGINS.length; i++) {
+	hashes.push(await bcrypt.hash(seedPassword, BCRYPT_ROUNDS));
+  }
 
-  await prisma.$transaction([
-    prisma.user.updateMany({
-      where: { seedLogin: { in: LOGINS } },
-      data: { passwordHash },
-    }),
-    // A player may already own a demo username or email. Leave that account alone.
-    prisma.user.createMany({
-      data: LOGINS.map((login) => ({
+  const transactions = [];
+  for (let i = 0; i < LOGINS.length; i++) {
+	transactions.push(prisma.user.updateMany({
+      where: { seedLogin: LOGINS[i] },
+      data: { passwordHash: hashes[i] },
+    }));
+  }
+  transactions.push(prisma.user.createMany({
+      data: LOGINS.map((login, index) => ({
         seedLogin: login,
         username: login,
         email: `${login}@pointblank.local`,
-        passwordHash,
+        passwordHash: hashes[index]
       })),
       skipDuplicates: true,
-    }),
-  ]);
+    }));
+  await prisma.$transaction(transactions);
 }
 
 main()
