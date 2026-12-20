@@ -1,203 +1,37 @@
 services:
-  proxy:
-    image: caddy:2-alpine
-    command: sh /etc/caddy/docker-entrypoint.sh
-    environment:
-      PUBLIC_HOST: &public_host "${PUBLIC_HOST:-localhost}"
-      HTTPS_PORT: &https_port "${HTTPS_PORT:-${DEFAULT_HTTPS_PORT:-443}}"
-    ports:
-      - target: 443
-        published: *https_port
-      - "${HTTP_PORT:-${DEFAULT_HTTP_PORT:-80}}:80"
-    volumes:
-      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./proxy/docker-entrypoint.sh:/etc/caddy/docker-entrypoint.sh:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    # Check the listener without logging an admin request every five seconds.
-    # Make verifies HTTPS and both upstreams once Compose reports the stack ready.
-    healthcheck:
-      test: ["CMD", "nc", "-z", "-w", "1", "127.0.0.1", "443"]
-      interval: 5s
-      timeout: 2s
-      retries: 3
-    # Started alongside them: Caddy looks up each upstream per request, so it only returns 502
-    # until they answer. make up waits for the healthchecks and the site before it says Ready.
-    depends_on:
-      - frontend
-      - backend
-
-  frontend:
-    image: pointblank-dev
-    # Compose recreates a container whose labels changed. docker-dev.sh sets the lockfile's
-    # checksum, so make up after a pull that changes it restarts both apps and reruns the installer.
-    labels: &lockfile_checksum
-      pointblank.lockfile: "${DEV_LOCK_CHECKSUM:-}"
-    # The backend service builds this image. Without this, compose first tries to pull it
-    # from Docker Hub when it is missing and prints "pull access denied".
-    pull_policy: never
-    # sh as PID 1 ignores SIGTERM, so every stop waited 10 s for SIGKILL. tini forwards it.
-    init: true
-    command: npm run dev -w @pointblank/frontend
-    volumes:
-      - .:/app
-      - node_modules:/app/node_modules
-    environment:
-      PUBLIC_HOST: *public_host
-      CHOKIDAR_USEPOLLING: "true"
-      # tini signals the whole process group: each sh -c that npm and nest start drops the
-      # SIGTERM, so without this Vite and Nest are only ever killed
-      TINI_KILL_PROCESS_GROUP: "1"
-    depends_on:
-      install:
-        condition: service_completed_successfully
-    # No start_interval in any healthcheck: Docker Engine < 25 and Compose < 2.20.2 reject the file.
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:5173').then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
-
-  # Named volumes keep their old owner when the image's UID changes. Repair only
-  # the volumes the backend writes to, never the repository or database. Skip the walk on normal boots.
-  # Each volume is mounted under /volumes, so the loop needs no list of its own.
-  permissions:
-    image: pointblank-dev
-    pull_policy: never
-    user: "0:0"
-    network_mode: none
-    read_only: true
-    volumes:
-      - node_modules:/volumes/node_modules
-      - backend_workspace_node_modules:/volumes/backend_workspace_node_modules
-      - npm_cache:/volumes/npm_cache
-      - avatars:/volumes/avatars
-    command:
-      - sh
-      - -ec
-      - |
-        owner=$$(stat -c %u:%g /home/dev)
-        for dir in /volumes/*; do
-          if [ "$$(stat -c %u:%g "$$dir")" != "$$owner" ]; then
-            chown -hR --reference=/home/dev "$$dir"
-          fi
-        done
-
-  # Keep the first npm ci outside both app healthcheck clocks. Only this service
-  # installs into the shared volumes, and a failed install stops both apps.
-  install:
-    image: pointblank-dev
-    pull_policy: never
-    labels: *lockfile_checksum
-    # See frontend: a make down during npm ci would otherwise wait 10 s for SIGKILL
-    init: true
-    command: sh docker-install-deps.sh
-    environment:
-      TINI_KILL_PROCESS_GROUP: "1"
-    volumes:
-      - .:/app
-      - node_modules:/app/node_modules
-      - backend_workspace_node_modules:/app/backend/node_modules
-      - npm_cache:/npm-cache
-    depends_on:
-      permissions:
-        condition: service_completed_successfully
-
-  backend:
-    image: pointblank-dev
-    # Only the backend builds shared and runs Prisma, so a change to their inputs restarts it alone
-    labels:
-      <<: *lockfile_checksum
-      pointblank.backend-inputs: "${DEV_BACKEND_CHECKSUM:-}"
-    build:
-      context: .
-      dockerfile: Dockerfile
-      # docker-dev.sh supplies the host user's IDs as seen by the active daemon.
-      args:
-        HOST_UID: ${HOST_UID:-1000}
-        HOST_GID: ${HOST_GID:-1000}
-    # sh as PID 1 ignores SIGTERM, so every stop waited 10 s for SIGKILL. tini forwards it.
-    init: true
-    command: sh backend/docker-entrypoint.sh
-    volumes:
-      - .:/app
-      - node_modules:/app/node_modules
-      # npm nests packages here when their version conflicts with the hoisted one.
-      # Without a volume, npm ci would write them into the host folder through the bind mount.
-      - backend_workspace_node_modules:/app/backend/node_modules
-      # npm's download cache: a reinstall after a lockfile change or make clean takes the
-      # packages from here instead of downloading all of them again
-      - npm_cache:/npm-cache
-      # Uploaded avatars. make clean keeps them, like the database rows that point to them.
-      - avatars:/avatars
-    secrets:
-      - forty_two_secret
-    env_file:
-      - .env
-    environment:
-      PUBLIC_HOST: *public_host
-      HTTPS_PORT: *https_port
-      CHOKIDAR_USEPOLLING: "true"
-      TSC_WATCHFILE: UsePolling
-      NODE_ENV: development
-      # See frontend: without it the SIGTERM never reaches Nest's shutdown hooks
-      TINI_KILL_PROCESS_GROUP: "1"
-      # Every prisma command (generate, migrate, seed: each start) reports usage to
-      # checkpoint.prisma.io and checks for updates. This turns off both, and the update notice.
-      CHECKPOINT_DISABLE: "1"
-    depends_on:
-      install:
-        condition: service_completed_successfully
-      # Without the wait, the first migrate deploy fails and retries, printing connection errors
-      db:
-        condition: service_healthy
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3000/api/health').then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
-
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
     volumes:
-      - pg_data:/var/lib/postgresql/data
+      - db_data:/var/lib/postgresql/data
     healthcheck:
-      # Over TCP: on the first boot, initdb runs a temporary server on the Unix socket only, so a
-      # socket check would pass before the real server is up
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
-      interval: 5s
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
       timeout: 5s
-      retries: 10
-      start_period: 30s
+      retries: 15
+      start_period: 10s
+
+# Shared on purpose: dev and prod use the same database, avatars, Caddy data and
+# match history. `make down` keeps them; `make fclean` removes them.
+volumes:
+  match_data:
+    external: true
+    name: ft_transcendence_match_data
+  db_data:
+    external: true
+    name: ft_transcendence_db_data
+  avatars:
+    external: true
+    name: ft_transcendence_avatars
+  caddy_data:
+    external: true
+    name: ft_transcendence_caddy_data
 
 secrets:
   forty_two_secret:
     # Compose requires an existing source. An empty read keeps 42 disabled by default.
     file: ${FORTY_TWO_SECRET_FILE:-/dev/null}
-
-volumes:
-  pg_data:
-  caddy_data:
-  caddy_config:
-  node_modules:
-  backend_workspace_node_modules:
-  npm_cache:
-  avatars:

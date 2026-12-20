@@ -1,0 +1,39 @@
+# Every site uses tls internal (Caddy's own CA), so none needs port 80 for a certificate.
+{
+	persist_config off
+	skip_install_trust
+	default_sni {$PUBLIC_HOST:localhost}
+	http_port 81
+	auto_https disable_redirects
+	servers :80 {
+		protocols h1
+	}
+}
+
+http://:80 {
+	@local host localhost
+	redir @local https://localhost:{$HTTPS_PORT:443}{uri} 307
+	@lan host {$PUBLIC_HOST:localhost}
+	redir @lan https://{$PUBLIC_URL_HOST:localhost}:{$HTTPS_PORT:443}{uri} 307
+	respond 404
+}
+
+localhost, {$PUBLIC_HOST:localhost} {
+	tls internal
+
+	@backend path /api /api/* /socket.io /socket.io/*
+	handle @backend {
+		@avatar path /api/users/me/avatar /api/users/me/avatar/
+		request_body @avatar {
+			max_size 3MB
+		}
+		reverse_proxy backend:3000
+	}
+
+	handle {
+		root * /srv
+		encode zstd gzip
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -5,16 +5,16 @@ on:
     paths:
       - 'Makefile'
       - 'docker-dev.sh'
-      - 'docker-compose.yml'
+      - 'docker-compose*.yml'
       - '**/Dockerfile'
       - '.dockerignore'
       - '**/package*.json'
       - '.env.example'
-      - '**/docker-entrypoint.sh'
-      - 'docker-install-deps.sh'
-      - 'proxy/Caddyfile'
-      - '.forgejo/scripts/check-dev-stack.mjs'
-      - '.forgejo/scripts/check-workspace-volumes.mjs'
+      - '**/docker-entrypoint*.sh'
+      - 'backend/prisma/**'
+      - 'backend/prisma.config.ts'
+      - 'proxy/Caddyfile*'
+      - '.forgejo/workflows/ci-docker-build.yml'
 
 jobs:
   docker-build:
@@ -26,33 +26,38 @@ jobs:
       - name: Copy Mock Environment
         run: cp .env.example .env
 
-      - name: Test Docker Compose Configuration
-        run: docker compose config --quiet
+      - name: Validate Compose Configurations
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
+      - name: Build Dev Image
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml build
 
-      - name: Check Regular and Rootless Docker Settings
-        run: node .forgejo/scripts/check-dev-stack.mjs
-
-      # The bind mount hides <workspace>/node_modules from the image unless a volume covers it
-      - name: Check Workspace node_modules Volumes
-        run: docker compose config --format json | node .forgejo/scripts/check-workspace-volumes.mjs
-
-      - name: Build All Images
-        run: docker compose build --parallel
-
-      # The build above runs as 1000:1000, which the base image already names node. A campus
-      # account on regular Docker gets a high UID, and the Dockerfile has to add a dev user for it.
+      # The default build runs as 1000:1000 (node). A campus account on regular Docker gets a
+      # high UID, so the dev image must add a matching user.
       - name: Check the Dev Image With a Campus UID
         run: |
-          docker build --build-arg HOST_UID=102274 --build-arg HOST_GID=4224 -t pointblank-dev:campus-uid .
+          docker build --target dev --build-arg HOST_UID=102274 --build-arg HOST_GID=4224 -t pointblank-dev:campus-uid .
           docker run --rm pointblank-dev:campus-uid sh -ec '
-            test "$(id -u):$(id -g) $(whoami)" = "102274:4224 dev"
+            test "$(id -u):$(id -g) $(id -un)" = "102274:4224 dev"
             node -e "const u = require(\"node:os\").userInfo(); if (u.username !== \"dev\" || u.homedir !== \"/home/dev\") process.exit(1)"
-            for dir in /home/dev /npm-cache /avatars /app/node_modules /app/backend/node_modules /app/backend/src/generated; do
+            for dir in /home/dev /avatars /app /app/backend/src; do
               test -O "$dir" && test -G "$dir"
             done
           '
+
+      - name: Build Prod Images
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml build
+
+      - name: Check Prod Images Have No Dev Dependencies
+        run: |
+          docker run --rm pointblank-prod sh -ec '
+            test ! -e /app/node_modules/typescript
+            test ! -e /app/node_modules/vite
+            test ! -e /app/node_modules/@nestjs/cli
+            test ! -e /app/node_modules/eslint
+            test ! -e /app/node_modules/vitest
+            test ! -e /app/node_modules/tsx
+          '
+          docker run --rm pointblank-proxy test -f /srv/index.html

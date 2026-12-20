@@ -1,5 +1,7 @@
 # Every site uses tls internal (Caddy's own CA), so none needs port 80 for a certificate.
 {
+	# The config is baked or mounted read-only; nothing to autosave into /config
+	persist_config off
 	# Docker can't add Caddy's root to the host's trust store, and trying logs a warning
 	skip_install_trust
 	# Browsers omit SNI for IP addresses. Select the LAN certificate in that case.

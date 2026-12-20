@@ -1,15 +1,15 @@
 #!/bin/sh
 # Only an explicit check requests an application token. Startup stays offline.
 set -eu
-if ! docker compose exec -T backend node - "${1:-}" <<'NODE'
+if ! sh "$(dirname "$0")/docker-dev.sh" dev exec -T backend node - "${1:-}" <<'NODE'
 const fs = require("node:fs");
 async function check() {
   const origin = process.env.FORTY_TWO_ORIGIN;
   if (!process.env.FORTY_TWO_CLIENT_ID || !origin)
-    throw new Error("Check the three optional 42 settings in .env and run make up.");
+    throw new Error("Check the three optional 42 settings in .env and run make dev.");
   const url = URL.parse(origin);
   if (url?.protocol !== "https:" || url.origin !== origin)
-    throw new Error("Invalid site origin. Set FORTY_TWO_ORIGIN in .env to the HTTPS address shown by make up.");
+    throw new Error("Invalid site origin. Set FORTY_TWO_ORIGIN in .env to the HTTPS address shown by make dev.");
   let secret;
   try {
     secret = fs.readFileSync("/run/secrets/forty_two_secret", "utf8").trim();
@@ -21,7 +21,7 @@ async function check() {
     signal: AbortSignal.timeout(5000),
   });
   if (!response.ok || (await response.json()).origin !== origin)
-    throw new Error("The backend has not loaded the settings. Run make down, then make up.");
+    throw new Error("The backend has not loaded the settings. Run make down, then make dev.");
   if (process.argv[2] === "--live") {
     let token;
     try {
@@ -54,6 +54,6 @@ check().catch(error => {
 });
 NODE
 then
-  echo "Run this check on the machine running the app, after make up." >&2
+  echo "Run this check on the machine running the app, after make dev." >&2
   exit 1
 fi

@@ -2,7 +2,7 @@
 
 The backend uses the existing authenticated socket, conversation list and history endpoints.
 Apply the Prisma migration and rebuild shared before starting the backend. The normal
-`make up` path handles both. All event schemas and types come from `@pointblank/shared`.
+`make dev` path handles both. All event schemas and types come from `@pointblank/shared`.
 
 ## Match lines
 
