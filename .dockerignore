@@ -1,3 +1,13 @@
-# The dev image copies nothing from the repository: the source arrives through the bind mount
-# and the dependencies are installed into a volume
-*
+.git
+.env
+.env.*
+node_modules
+**/node_modules
+**/dist
+backend/src/generated
+**/*.tsbuildinfo
+*.log
+match_history
+dockerPractice
+intra-uuid-*
+fruechtebrot.jpg
