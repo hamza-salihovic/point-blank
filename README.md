@@ -45,35 +45,39 @@ Presented in a dark, industrial, PS1-era low-poly 3D aesthetic. Items/charges ma
 git clone --branch dev https://git.42austria.org/hasaliho/ft_transcendence.git
 cd ft_transcendence
 
-# 2. Start the stack. Make creates .env on the first run.
-make up
+# 2. Create .env, then start the dev stack.
+make setup
+make            # same as: make dev
+
+# Production stack (Vite build served by Caddy, prod deps only)
+make prod
 ```
 
-Open the URL printed by `make up`. Caddy serves a local certificate, so Chrome warns on the first visit. The health check is at `/api/health`, use it to check if the backend is running properly.
+Open the URL printed by `make`/`make dev`/`make prod`. Caddy serves a local certificate, so Chrome warns on the first visit. The health check is at `/api/health`, use it to check if the backend is running properly. Only one mode runs at a time: `make dev` stops the prod stack, `make prod` stops the dev stack.
 
 | Active Docker daemon | Container user | HTTP port | Default site |
 | --- | --- | --- | --- |
 | Regular | Your UID and GID | 80 | [https://localhost](https://localhost) |
 | Rootless (42 campus) | `0:0` maps to your host account | 8080 | [https://localhost:8443](https://localhost:8443) |
 
-To change a port, set `HTTP_PORT` or `HTTPS_PORT` in `.env` and run `make up` again. For example, `HTTPS_PORT=9443` moves the site to `https://localhost:9443`. The HTTP redirect, live reload and backend origins follow the published HTTPS port for both local and LAN access.
+To change a port, set `HTTP_PORT` or `HTTPS_PORT` in `.env` and run `make` (or `make prod`) again. For example, `HTTPS_PORT=9443` moves the site to `https://localhost:9443`. The HTTP redirect, live reload and backend origins follow the published HTTPS port for both local and LAN access.
 
-On a fresh checkout, Make copies the development settings from `.env.example` and generates a random `JWT_SECRET`. It leaves an existing `.env` alone. If yours predates the auth API, add `JWT_SECRET` with a value from `openssl rand -hex 32`. Keep `.env` private. Postgres is accessible only on the Docker network.
+Run `make setup` to create `.env` from `.env.example` or fill missing settings. Setup generates `JWT_SECRET` if needed and leaves existing values alone. If yours predates the auth API, add `JWT_SECRET` with a value from `openssl rand -hex 32`. Keep `.env` private. Postgres is accessible only on the Docker network.
 
-The `Makefile` wraps the common commands. `make up` (or just `make`) starts the stack in the background and waits for the site and API to respond. `make down` stops it. `make test` runs the frontend, backend and end-to-end tests. `make clean` removes the packages and build output but keeps the database, uploaded avatars and npm's download cache, and `make re` runs `clean` and then `up`. `make fclean` also deletes the database, avatars, certificates, and images.
+The temporary `Makefile` wraps the common commands. `make` (`make dev`) starts the dev stack with hot reload and waits for the site and API to respond. `make prod` builds the production images (Vite frontend, Nest backend with production dependencies only, Caddy static server) and starts them. `make down` stops both modes. `make lan` runs dev with the detected LAN IPv4 as `PUBLIC_HOST`. `make test` runs unit and e2e tests in the dev image. `make check-42` verifies optional 42 credentials. `make prepare` creates `.env` and the shared volumes. `make doctor` prints Docker/Compose versions, validates both compose configs and lists containers. `make clean` stops the stacks and deletes host build outputs; `make fclean` also removes images, the shared data volumes (including match history), and keeps `.env`.
 
-After pulling changes, run `make up`. When `package-lock.json` changes, the `install` service reinstalls dependencies before both app containers restart. App health checks begin after installation finishes. A change to `shared/` or `backend/prisma/` restarts only the backend, which rebuilds shared, regenerates the Prisma client and applies new migrations. The first install needs the network. Later installs reuse npm's download cache. `make test` installs into its own temporary volumes, so it never touches the packages or the Prisma client of a running stack.
+The dev image contains the installed dependencies (alpine + `openssl`, `procps`, `python3`, `py3-pillow`). Source directories are bind-mounted for hot reload. After changing `package.json`, `package-lock.json` or the `Dockerfile`, rebuild the dev image with `docker compose -f docker-compose.yml -f docker-compose.dev.yml build` before `make dev`. Changes in `shared/` require restarting the backend container. Prisma schema/migration changes are picked up when the backend restarts (`shared` build, `prisma generate`, `migrate deploy`, seed all run in the dev entrypoint). In prod the backend entrypoint runs `prisma migrate deploy` before starting Nest; it does not seed accounts, so accounts already created in dev remain available. The prod image carries the Prisma CLI only for that startup migration job.
 
-`make up` and `make test` detect the active Docker daemon on each run so generated files belong to your host account. They ignore old `HOST_UID` and `HOST_GID` entries in `.env`. Plain `docker compose up` skips detection. For an attached start after setup, use `sh docker-dev.sh up --build`.
+Data volumes are shared between dev and prod and keep their existing names (`ft_transcendence_db_data`, `_avatars`, `_caddy_data`, `_match_data`): `make down` never removes them and `make fclean` deletes them explicitly. Match history is stored in the shared `ft_transcendence_match_data` volume, mounted at `/app/match_history` in both modes.
 
-The local Make commands skip BuildKit's default provenance metadata so repeated builds of the same dev image can reuse the running containers. Set `BUILDX_NO_DEFAULT_ATTESTATIONS=0` in your shell to keep that metadata. CI builds use Docker's defaults.
+`docker-dev.sh` detects the active Docker daemon on each run (regular or rootless), exports the matching container UID/GID and default ports (80/443 regular, 8080/8443 rootless), and calls `docker compose` with the selected mode: `sh docker-dev.sh dev <compose args>` or `sh docker-dev.sh prod <compose args>`.
 
 ### Troubleshooting on a workstation
 
-* Run `make doctor` to check the Docker and Compose versions, daemon mode, container UID and GID, and service status. It also validates the Compose configuration.
-* Both `permissions` and `install` should show `Exited (0)` after startup. The `permissions` service checks ownership of the two dependency volumes, the npm cache and the avatars before startup. It has no access to your checkout or database.
-* If the image build fails, look at the first error in `make up`. There may be no service logs yet. Once containers start, use `docker compose logs --tail=80 install backend frontend`.
-* If a port is busy, set a different one in `.env` and rerun `make up`. On a school PC choose ports above 1023.
+* `docker compose -f docker-compose.yml -f docker-compose.dev.yml ps -a` (or with `docker-compose.prod.yml`) shows the stack state.
+* If the image build fails, look at the first build error from `make` or `make prod`; containers may not exist yet. Build logs are also in `docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --tail=80 proxy backend frontend`.
+* If a port is busy, set a different one in `.env` and rerun `make` or `make prod`. On a school PC choose ports above 1023.
+* Dev and prod share ports and volumes, so only one mode runs at a time; `make dev`/`make prod` stop the other stack first.
 
 More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Local-Development-Setup).
 
@@ -81,59 +85,50 @@ More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42au
 
 Only the host needs Docker. The second computer needs Chrome and access to the host's HTTPS port (443 on regular Docker, 8443 on rootless Docker, or your `HTTPS_PORT` override).
 
-1. **Before sharing the stack**, run `make prepare` on the host if you need to create `.env`. Choose a private `SEED_USER_PASSWORD` for the demo. If `JWT_SECRET` is missing or still `change-me`, generate one with `openssl rand -hex 32`. Share only the demo password with the other player.
+1. **Before sharing the stack**, run `make setup` on the host to create `.env`. Choose a private `SEED_USER_PASSWORD` for the demo. If `JWT_SECRET` is missing or still `change-me`, generate one with `openssl rand -hex 32`. Share only the demo password with the other player.
 2. Run `make lan` on the host. It detects the IPv4 address on the default route and sets `PUBLIC_HOST` for this run. It leaves an existing `.env` unchanged, including older files that only specify `WEB_ORIGIN`.
 3. Open the **Ready at** URL on the host and the **LAN** URL on the second computer. For example, rootless Docker prints `https://localhost:8443` and `https://192.168.1.42:8443`. Accept Caddy's local certificate on each computer.
 4. Log in with different accounts, for example `hasaliho@pointblank.local` and `vpoka@pointblank.local`, using the demo password. In the Lobby, enter the same room name on both computers. Click **Create** on one computer, then **Join** on the other.
 
-Detection uses `ip` on Linux and `route` and `ipconfig` on macOS. Check the detected address before sharing it. The default route can use a VPN or a public IP. To choose the address yourself, run `PUBLIC_HOST=192.168.1.42 make up` with your own bare IP or hostname. For IPv6, `PUBLIC_HOST=fd00::42 make up` prints a URL with brackets.
+Detection uses `ip` on Linux and `route` and `ipconfig` on macOS. Check the detected address before sharing it. The default route can use a VPN or a public IP. To choose the address yourself, run `PUBLIC_HOST=192.168.1.42 make dev` with your own bare IP or hostname. For IPv6, `PUBLIC_HOST=fd00::42 make dev` prints a URL with brackets.
 
-Run `make up` to return to the host configured in `.env` (localhost by default), or `make down` to stop the stack.
+Run `make dev` to return to the host configured in `.env` (localhost by default), or `make down` to stop the stack.
 
 ### Tests
 
-[Vitest](https://vitest.dev/) runs the backend tests. Unit tests (`backend/src/**/*.spec.ts`) need nothing else. E2E tests (`backend/test/**/*.e2e-spec.ts`) boot the whole Nest app against Postgres and use their own database: `DATABASE_URL` with `_test` appended (e.g. `pointblank_test`), created and migrated automatically. Set `TEST_DATABASE_URL` to use another one; its name must end in `_test`, because the suite empties every table. The gateway tests start the real `GameGateway` on a free port and drive it with real Socket.IO clients, so they need no browser and no database.
+[Vitest](https://vitest.dev/) runs the backend tests. Unit tests (`backend/src/**/*.spec.ts`) need nothing else. E2E tests (`backend/test/**/*.e2e-spec.ts`) boot the whole Nest app against Postgres and use their own database: the configured database with `_test` appended (e.g. `pointblank_test`), created and migrated automatically. Set `TEST_DATABASE_URL` to use another one; its name must end in `_test`, because the suite empties every table. The gateway tests start the real `GameGateway` on a free port and drive it with real Socket.IO clients, so they need no browser and no database.
 
 ```bash
-# All tests in a temporary container, with the stack running or stopped
+# All tests in the dev image, with the stack running or stopped
 make test
 
-# Inside the running stack
-docker compose exec backend npm test
-docker compose exec backend npm run test:e2e
+# Inside the running dev stack
+sh docker-dev.sh dev exec backend npm test
+sh docker-dev.sh dev exec backend npm run test:e2e
 
 # One file, or tests whose name matches a pattern
-docker compose exec backend npx -w @pointblank/backend vitest run src/auth/jwt-auth.guard.spec.ts
-docker compose exec backend npx -w @pointblank/backend vitest run --config vitest.config.e2e.mts -t "login"
+sh docker-dev.sh dev exec backend npx -w @pointblank/backend vitest run src/auth/jwt-auth.guard.spec.ts
+sh docker-dev.sh dev exec backend npx -w @pointblank/backend vitest run --config vitest.config.e2e.mts -t "login"
 ```
 
-The same `npm test` / `npm run test:e2e` work on the host (on Node 22, 22.22.3+ is recommended) once `.env` points `DATABASE_URL` at a reachable Postgres. The avatar tests in `test:e2e` also need Pillow for the `python3` on your `PATH`. Install `python3-pil` on Debian or Ubuntu, or install `pillow` in an active virtual environment. `pip install --user` won't work because the backend runs Python in isolated mode. CI runs both in *CI - Lint & Typecheck*.
+The same `npm test` / `npm run test:e2e` work on the host (on Node 22, 22.22.3+ is recommended) once `DATABASE_URL` is exported pointing at a reachable Postgres (or `TEST_DATABASE_URL` for the e2e suite). The avatar tests in `test:e2e` also need Pillow for the `python3` on your `PATH`. Install `python3-pil` on Debian or Ubuntu, or install `pillow` in an active virtual environment. `pip install --user` won't work because the backend runs Python in isolated mode. CI runs both in *CI - Lint & Typecheck*.
 
 ### Optional 42 login
 
-Run `make up` once to create `.env` and see your HTTPS address. Skip this section for password-only login.
+Run `make setup` to create `.env`, then `make dev` once to see your HTTPS address. Skip this section for password-only login.
 
 1. In your [42 Intra application](https://profile.intra.42.fr/oauth/applications), select the `public` scope. Set the redirect URI to your HTTPS address followed by `/api/auth/42/callback`, for example `https://localhost:8443/api/auth/42/callback`.
-2. Remove the old `COMPOSE_FILE` line if you used the previous 42 setup. Copy the three optional settings from [.env.example](.env.example) into `.env`. Use the public application UID and the exact browser origin, including any nonstandard port. Omit the trailing slash.
+2. Fill all three 42 login settings in `.env` (or run `make setup` and answer yes to `Set up 42 login?`). Use the public application UID and the exact browser origin, including any nonstandard port. Omit the trailing slash.
 
    ```dotenv
-   FORTY_TWO_SECRET_FILE=${HOME}/.config/pointblank/42-secret
    FORTY_TWO_CLIENT_ID=your-public-application-uid
    FORTY_TWO_ORIGIN=https://localhost:8443
+   FORTY_TWO_SECRET=your-application-secret
    ```
 
-3. Save **only the application secret** in `~/.config/pointblank/42-secret` as one line. The frontend shares the project directory, including `.env`. Docker Compose mounts this file read-only in the backend. To create it with private permissions and open it in your editor, run
+3. Run `make dev`. It checks that the backend loaded the settings and prints the login URL.
 
-   ```sh
-   mkdir -p ~/.config/pointblank
-   touch ~/.config/pointblank/42-secret
-   chmod 600 ~/.config/pointblank/42-secret
-   "${EDITOR:-nano}" ~/.config/pointblank/42-secret
-   ```
-
-4. Run `make up`. It checks that the backend loaded the settings and prints the login URL. Run `make check-42` to verify the credentials directly with 42. The check discards the application token.
-
-If the buttons are missing, compare the browser address with `FORTY_TWO_ORIGIN`. If 42 rejects the redirect, check the full callback URL from step 1. After replacing the secret, run `make down` followed by `make up` to mount the new file.
+If the buttons are missing, compare the browser address with `FORTY_TWO_ORIGIN`. If 42 rejects the redirect, check the full callback URL from step 1. Keep `.env` private (mode 600): the application secret is stored there. After replacing the secret, run `make down` followed by `make dev` to recreate the backend with the new value.
 
 To link an existing account, sign in with your password and open **Edit profile**. Shared demo accounts cannot link.
 
@@ -152,7 +147,7 @@ Open `/api/public/docs` on the site for Swagger UI, or fetch `/api/public/docs-j
 
 Each account has one key. Issuing another replaces it immediately. Save the secret when it is returned because the server only stores its SHA-256 digest. Logging out leaves the key active. The five operations share 60 requests per minute per account, including after rotation. On `429`, wait the number of seconds in `Retry-After`. The single backend process keeps these counters in memory and resets them on restart.
 
-Run this Bash example with curl 7.82+, OpenSSL and jq. Set `BASE` to the URL printed by `make up`. Use `-k` only for the local development certificate. The demo creates two accounts, revokes both keys and removes its temporary cookies.
+Run this Bash example with curl 7.82+, OpenSSL and jq. Set `BASE` to the URL printed by `make dev` (or `make prod`). Use `-k` only for the local development certificate. The demo creates two accounts, revokes both keys and removes its temporary cookies.
 
 ```bash
 (
@@ -249,7 +244,7 @@ ft_transcendence/
 | **Frontend** | React (Vite) + TypeScript | In the repo | Unified language with the backend; renders the Three.js game scene. |
 | **Styling** | Tailwind CSS | In the repo | Utility styling for the UI. |
 | **Backend** | NestJS | In the repo | Modules `auth`, `users`, `game`, `chat`, `friends`, `presence`, `leaderboard` and `public-api` exist. Health, auth (`/api/auth/register`, `login`, `logout`, `session`, `me`), profile updates (`PATCH /api/users/me`, include `currentPassword` when changing email), avatar uploads (`POST /api/users/me/avatar`, PNG/JPG/WEBP up to 2 MiB and 16 megapixels, each side 2–16384 px, static images only, saved as WebP up to 512 px, five attempts per minute per user), direct-message chat (`chat:send` / `chat:message` over the shared socket, history at `/api/chat`), real-time user presence (`presence:update` plus presence on user/friend/chat responses), stats, match history, leaderboards, achievements and the public API are implemented. |
-| **Database & ORM** | PostgreSQL + Prisma 7 | In the repo | Schema, initial migration, and seed run on startup. |
+| **Database & ORM** | PostgreSQL + Prisma 7 | In the repo | Schema and initial migration run on startup; the dev startup also seeds demo accounts. |
 | **Validation** | Zod | In the repo | Shared game-state and socket-event contracts in `shared/`. |
 | **Auth** | bcrypt, JWT (`@nestjs/jwt`) and optional 42 OAuth | In the repo | Passwords are hashed with bcrypt. Password and [42 login](#optional-42-login) share the same session mechanism. An `HttpOnly`, `Secure`, `SameSite=Lax` cookie holds the JWT. On page load, `GET /api/auth/session` returns the user or 204 for a guest. The protected `/api/auth/me` route still requires a valid session. |
 | **Testing** | Vitest + Supertest | In the repo | Unit tests, Socket.IO gateway tests with real clients, and e2e tests against a real Postgres test database. |
@@ -274,7 +269,7 @@ The [Prisma schema](backend/prisma/schema.prisma) defines six tables. The types 
 | `Match` | `id String`, `seed Int`, `player1Id String?`, `player2Id String?`, `winnerId String?`, `isBotMatch Boolean`, `status MatchStatus`, `startedAt DateTime`, `finishedAt DateTime?` | All three user references are optional. A CPU has no user row. Deleting a user clears their references and preserves the match. |
 | `Stats` | `userId String`, with `Int` counters for `gamesWon`, `gamesLost`, `shotsFired` and `playtime` (seconds) | `userId` is a unique foreign key to `User.id`. Each counter has separate `sp_` and `mp_` fields for CPU and multiplayer matches, such as `sp_gamesWon` and `mp_gamesWon`. |
 
-On startup the backend applies pending migrations and seeds five demo accounts. The unique `seedLogin` identifies each demo account even after a profile edit. Restarting resets its password to `SEED_USER_PASSWORD`. If you change a demo account’s email, sign in with the new address.
+On startup the backend applies pending migrations. In dev it also seeds five demo accounts; prod does not seed and uses any seeded accounts already present in the shared database. The unique `seedLogin` identifies each demo account even after a profile edit. Restarting dev resets its password to `SEED_USER_PASSWORD`. If you change a demo account’s email, sign in with the new address.
 
 ---
 
@@ -354,7 +349,7 @@ Six major modules and two minor modules cover the game, remote play and the web 
 
 Set up Docker and CI, built authentication and session handling, connected lobby rooms to live matches, and implemented the turn clock and reconnect rules. Also worked on direct messages, profile editing, avatars, the design system and the public API.
 
-**Campus setup.** On a campus PC, rootless Docker rejected the host user ID during the image build and could not bind port 443. The startup script now detects the Docker mode, maps the container user to the host account and selects ports 8080 and 8443 for rootless Docker. Both environments use `make up`. ([PR #135](https://git.42austria.org/hasaliho/ft_transcendence/pulls/135))
+**Campus setup.** On a campus PC, rootless Docker rejected the host user ID during the image build and could not bind port 443. The startup script now detects the Docker mode, maps the container user to the host account and selects ports 8080 and 8443 for rootless Docker. Both environments use `make dev`. ([PR #135](https://git.42austria.org/hasaliho/ft_transcendence/pulls/135))
 
 ### vpoka
 

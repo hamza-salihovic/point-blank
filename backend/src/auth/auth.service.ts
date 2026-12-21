@@ -11,7 +11,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { userIdFromToken } from "./session";
 
 // Same cost as prisma/seed.ts
-const BCRYPT_ROUNDS = 12;
+export const BCRYPT_ROUNDS = 12;
 
 // Compared against when the email is unknown, so both login failures take the same time
 const DUMMY_HASH = bcrypt.hashSync("no-such-user", BCRYPT_ROUNDS);

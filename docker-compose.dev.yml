@@ -1,0 +1,113 @@
+name: pointblank-dev
+
+x-dev-build: &dev-build
+  context: .
+  dockerfile: Dockerfile
+  target: dev
+  args:
+    HOST_UID: ${HOST_UID:-1000}
+    HOST_GID: ${HOST_GID:-1000}
+
+x-https-port: &https_port "${HTTPS_PORT:-${DEFAULT_HTTPS_PORT:-443}}"
+
+services:
+  frontend:
+    image: pointblank-dev
+    build: *dev-build
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    command: npm run dev -w @pointblank/frontend
+    volumes:
+      - ./frontend/src:/app/frontend/src
+      - ./frontend/public:/app/frontend/public
+      - ./frontend/index.html:/app/frontend/index.html
+      - ./frontend/vite.config.ts:/app/frontend/vite.config.ts
+      - ./frontend/tsconfig.json:/app/frontend/tsconfig.json
+      - ./shared/src:/app/shared/src
+    environment:
+      PUBLIC_HOST: localhost
+      CHOKIDAR_USEPOLLING: "true"
+      TINI_KILL_PROCESS_GROUP: "1"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:5173').then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  backend:
+    image: pointblank-dev
+    build: *dev-build
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    command: sh backend/docker-entrypoint.sh
+    volumes:
+      - ./backend/src:/app/backend/src
+      - ./backend/prisma:/app/backend/prisma
+      - ./backend/prisma.config.ts:/app/backend/prisma.config.ts
+      - ./backend/nest-cli.json:/app/backend/nest-cli.json:ro
+      - ./backend/tsconfig.json:/app/backend/tsconfig.json:ro
+      - ./backend/test:/app/backend/test
+      - ./shared/src:/app/shared/src
+      - match_data:/app/match_history
+      - avatars:/avatars
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+      PUBLIC_HOST: localhost
+      HTTPS_PORT: *https_port
+      CHOKIDAR_USEPOLLING: "true"
+      TSC_WATCHFILE: UsePolling
+      NODE_ENV: development
+      TINI_KILL_PROCESS_GROUP: "1"
+      CHECKPOINT_DISABLE: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: sh /etc/caddy/docker-entrypoint.sh
+    environment:
+      PUBLIC_HOST: localhost
+      HTTPS_PORT: *https_port
+    ports:
+      - "127.0.0.1:${HTTPS_PORT:-${DEFAULT_HTTPS_PORT:-443}}:443"
+      - "127.0.0.1:${HTTP_PORT:-${DEFAULT_HTTP_PORT:-80}}:80"
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./proxy/docker-entrypoint.sh:/etc/caddy/docker-entrypoint.sh:ro
+      - caddy_data:/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "-w", "1", "127.0.0.1", "443"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy

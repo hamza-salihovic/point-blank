@@ -27,8 +27,9 @@ export function Terms()
 				<h2 className={h2Class}>Your account</h2>
 				<ul className={listClass}>
 					<li>One account per person. Don't create accounts to get around a ban or to play against yourself.</li>
-					<li>Keep your password to yourself. You are responsible for what happens with your account.</li>
+					<li>Keep your password, any API key and access to your 42 account to yourself. You are responsible for what happens with your account.</li>
 					<li>Usernames are 3 to 20 characters: lowercase letters, digits and <code className={codeClass}>_</code>. Don't pick a name that insults others or pretends to be someone else.</li>
+					<li>Avatars are shown to other players. Don't upload images that insult others, pretend to be someone else or that you don't have the right to use.</li>
 					<li>Use an email address you are allowed to use.</li>
 				</ul>
 				<h2 className={h2Class}>Fair play</h2>

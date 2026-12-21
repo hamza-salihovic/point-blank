@@ -21,7 +21,8 @@ export const emailSchema = z
 export const passwordSchema = z
   .string()
   .min(8, "Password must be at least 8 characters")
-  .max(64, "Password can be at most 64 characters");
+  .max(64, "Password can be at most 64 characters")
+  .refine((val) => new TextEncoder().encode(val).length <= 72, { error: "Password is too long. Letters with accents and emoji take more space, so use fewer of them." });
 
 export const registerSchema = z.object({
   username: usernameSchema,
