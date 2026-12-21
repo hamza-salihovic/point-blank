@@ -1,0 +1,71 @@
+name: pointblank-prod
+
+x-public-host: &public_host "${PUBLIC_HOST:-localhost}"
+x-https-port: &https_port "${HTTPS_PORT:-${DEFAULT_HTTPS_PORT:-443}}"
+
+services:
+  backend:
+    image: pointblank-prod
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend-prod
+      args:
+        HOST_UID: ${HOST_UID:-1000}
+        HOST_GID: ${HOST_GID:-1000}
+    pull_policy: never
+    init: true
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
+      PUBLIC_HOST: *public_host
+      HTTPS_PORT: *https_port
+      NODE_ENV: production
+      CHECKPOINT_DISABLE: "1"
+    volumes:
+      - avatars:/avatars
+      - match_data:/app/match_history
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  proxy:
+    image: pointblank-proxy
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: proxy-prod
+    pull_policy: never
+    environment:
+      PUBLIC_HOST: *public_host
+      HTTPS_PORT: *https_port
+    ports:
+      - target: 443
+        published: *https_port
+      - "${HTTP_PORT:-${DEFAULT_HTTP_PORT:-80}}:80"
+    volumes:
+      - caddy_data:/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "-w", "1", "127.0.0.1", "443"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped

@@ -126,6 +126,37 @@ describe("POST /api/auth/register", () => {
     expect(res.headers["set-cookie"]).toBeUndefined();
     await expect(prisma.user.count()).resolves.toBe(0);
   });
+
+  it("Two users with the same password have differend hashes in the db", async () => {
+	const password = "correct horse battery";
+	const user1 = {
+		username: "new_player",
+		email: "new.player@example.com",
+		password: password
+	}
+	const user2 = {
+		username: "another_player",
+		email: "another.player@example.com",
+		password: password
+	}
+
+	await register(user1).expect(201);
+	await register(user2).expect(201);
+	expect(await prisma.user.count(), "Wrong amount of users in db").toBe(2);
+
+	const users = await prisma.user.findMany({
+		select: {id: true, passwordHash: true},
+		where: {seedLogin: null}
+	});
+	expect(new Set(users).size, "Wrong amount of users retreived from db").toBe(2);
+	for(const user of users) {
+		if (user.passwordHash == null) {
+			throw new Error("Invalid password hash (null) in testing db!")
+		}
+		expect(await bcrypt.compare(password, user.passwordHash), "Hashed password mismatch").toBe(true);
+	}
+	expect(users[0].passwordHash, "Users with identical passwords must not have identical hash").not.toBe(users[1].passwordHash);
+  });
 });
 
 describe("POST /api/auth/login", () => {
