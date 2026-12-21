@@ -13,16 +13,16 @@ services:
       args:
         HOST_UID: ${HOST_UID:-1000}
         HOST_GID: ${HOST_GID:-1000}
+    pull_policy: never
     init: true
     env_file:
       - .env
     environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}"
       PUBLIC_HOST: *public_host
       HTTPS_PORT: *https_port
       NODE_ENV: production
       CHECKPOINT_DISABLE: "1"
-    secrets:
-      - forty_two_secret
     volumes:
       - avatars:/avatars
       - match_data:/app/match_history
@@ -49,6 +49,7 @@ services:
       context: .
       dockerfile: Dockerfile
       target: proxy-prod
+    pull_policy: never
     environment:
       PUBLIC_HOST: *public_host
       HTTPS_PORT: *https_port
