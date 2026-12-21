@@ -1,5 +1,4 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
-import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 
@@ -32,11 +31,7 @@ export class FortyTwoService {
     if (!this.origin || !this.clientId) return;
     const url = URL.parse(this.origin);
     if (url?.protocol !== "https:" || url.origin !== this.origin) return;
-    try {
-      return readFileSync("/run/secrets/forty_two_secret", "utf8").trim();
-    } catch {
-      return undefined;
-    }
+    return process.env.FORTY_TWO_SECRET?.trim() || undefined;
   }
 
   get enabled() {

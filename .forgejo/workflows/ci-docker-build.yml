@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - 'Makefile'
-      - 'docker-dev.sh'
+      - 'scripts/**'
       - 'docker-compose*.yml'
       - '**/Dockerfile'
       - '.dockerignore'
@@ -23,8 +23,8 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Copy Mock Environment
-        run: cp .env.example .env
+      - name: Create Environment
+        run: make setup AUTO=1
 
       - name: Validate Compose Configurations
         run: |

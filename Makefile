@@ -1,91 +1,115 @@
-.DEFAULT_GOAL := dev
+# Help sections use '# -- NAME -- #'. Put one '## Description' directly
+# above each public target. Use '#' for internal comments. Dot targets are hidden.
+
+# -- MAKE SETTINGS -- #
+
+.DEFAULT_GOAL:= all
+.NOTPARALLEL:
 .DELETE_ON_ERROR:
+.PHONY: all clean re fclean dev prod down logs ps setup test doctor help
 
-# Bootstrap a new checkout once. Never rewrite a developer's existing settings.
-.env:
-	@set -eC; umask 077; \
-	secret=$$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n'); \
-	test "$${#secret}" -eq 64; \
-	JWT_SECRET="$$secret" awk '/^JWT_SECRET=/ { $$0 = "JWT_SECRET=" ENVIRON["JWT_SECRET"] } 1' < .env.example > .env
-	@echo "Created .env with a new local JWT secret"
+# -- VARIABLES -- #
 
-# Read the published HTTPS port back from the running stack.
-define ready-url
-	@address=$$(sh docker-dev.sh $(1) port proxy 443); port=$${address##*:}; \
-		suffix=""; [ "$$port" = 443 ] || suffix=":$$port"; \
-		printf 'Ready at https://localhost%s\n' "$$suffix"
-endef
+COMPOSE_DEV:= sh scripts/docker-dev.sh dev
+COMPOSE_PROD:= sh scripts/docker-dev.sh prod
 
-# Shared data volumes outlive both compose projects; create them once.
-define ensure-volumes
-	@for v in ft_transcendence_db_data ft_transcendence_avatars ft_transcendence_caddy_data ft_transcendence_match_data; do \
-		docker volume create $$v >/dev/null; \
-	done
-endef
+# Removed by 'clean': host build output.
+BUILD_OUTPUT:= shared/dist backend/dist frontend/dist backend/src/generated
+# Shared external volumes created by docker-dev.sh; removed by 'fclean'.
+SHARED_VOLUMES:= ft_transcendence_db_data ft_transcendence_avatars \
+	ft_transcendence_caddy_data ft_transcendence_match_data
+# Locally built images removed by 'fclean'. Downloaded images (caddy, postgres)
+# are kept.
+BUILT_IMAGES:= pointblank-dev pointblank-prod pointblank-proxy
 
-dev: .env
-	$(call ensure-volumes)
-	@sh docker-dev.sh prod down --remove-orphans >/dev/null 2>&1 || true
-	@sh docker-dev.sh dev up -d --wait
-	$(call ready-url,dev)
+IMPORT_LIB:= . scripts/lib.sh
+# Usage: $(LOG) <info|warn|die> "the string you want to log"
+LOG:= $(IMPORT_LIB) &&
+# Usage: $(PROMPT) "<confirmation message>"
+PROMPT:= $(IMPORT_LIB) && . scripts/prompt.sh && ask_confirm
 
-prod: .env
-	$(call ensure-volumes)
-	@sh docker-dev.sh dev down --remove-orphans >/dev/null 2>&1 || true
-	@sh docker-dev.sh prod build backend
-	@sh docker-dev.sh prod build proxy
-	@sh docker-dev.sh prod up -d --wait
-	$(call ready-url,prod)
+# -- BASE COMMANDS -- #
 
-lan: .env
-	$(call ensure-volumes)
-	@host=$$(sh docker-dev.sh lan-ip); \
-		printf 'Detected LAN IP: %s\n' "$$host"; \
-		sh docker-dev.sh prod down --remove-orphans >/dev/null 2>&1 || true; \
-		PUBLIC_HOST=$$host sh docker-dev.sh dev up -d --wait; \
-		address=$$(sh docker-dev.sh dev port proxy 443); port=$${address##*:}; \
-		suffix=""; [ "$$port" = 443 ] || suffix=":$$port"; \
-		printf 'Ready at https://localhost%s\n' "$$suffix"; \
-		printf 'LAN: https://%s%s\n' "$$host" "$$suffix"
+## Run dev (default)
+all: dev
 
-down:
-	@sh docker-dev.sh dev down --remove-orphans >/dev/null 2>&1 || true
-	@sh docker-dev.sh prod down --remove-orphans >/dev/null 2>&1 || true
-
-logs:
-	@sh docker-dev.sh dev logs -f
-
-test: .env
-	$(call ensure-volumes)
-	@sh docker-dev.sh prod down --remove-orphans >/dev/null 2>&1 || true
-	@sh docker-dev.sh dev up -d --wait db
-	@sh docker-dev.sh dev run --rm --no-deps backend sh -ec 'npm run build -w @pointblank/shared && npm run prisma:generate -w @pointblank/backend && npm test && npm run test:e2e'
-
-check-42:
-	@sh check-42.sh --live
-
-prepare: .env
-	$(call ensure-volumes)
-
-doctor: .env
-	@docker version --format 'Docker Engine {{.Server.Version}}' || true; \
-	docker compose version || true; \
-	sh docker-dev.sh dev config --quiet; \
-	sh docker-dev.sh prod config --quiet; \
-	sh docker-dev.sh dev ps -a || true
-
+## Stop both stacks and remove build output
 clean: down
-	@rm -rf shared/dist backend/dist frontend/dist backend/src/generated
+	@rm -rf $(BUILD_OUTPUT)
 
-up: dev
-re: clean dev
+## Run clean, then all
+re: clean all
 
+## Clean and remove shared data volumes and built images (FORCE=1 skips confirmation)
 fclean:
-	@sh docker-dev.sh dev down -v --rmi all --remove-orphans >/dev/null 2>&1 || true
-	@sh docker-dev.sh prod down -v --rmi all --remove-orphans >/dev/null 2>&1 || true
-	@rm -rf match_history
-	@docker volume rm -f ft_transcendence_db_data ft_transcendence_avatars ft_transcendence_caddy_data \
-		ft_transcendence_match_data ft_transcendence_caddy_config ft_transcendence_node_modules \
-		ft_transcendence_backend_workspace_node_modules ft_transcendence_npm_cache >/dev/null 2>&1 || true
+	@$(PROMPT) "Delete the database, avatars, certificates, match history and our images?"
+	@$(MAKE) --no-print-directory clean
+	@$(COMPOSE_DEV) down --volumes --remove-orphans >/dev/null 2>&1 || true
+	@$(COMPOSE_PROD) down --volumes --remove-orphans >/dev/null 2>&1 || true
+	@docker volume rm -f $(SHARED_VOLUMES) >/dev/null 2>&1 || true
+	@docker image rm --force $(BUILT_IMAGES) >/dev/null 2>&1 || true
 
-.PHONY: dev prod up re lan down logs test check-42 prepare doctor clean fclean
+# -- DOCKER COMMANDS -- #
+
+## Build and start dev mode locally in the background, then print URLs
+dev: .env
+	@$(COMPOSE_PROD) down --remove-orphans >/dev/null 2>&1 || true
+	@$(COMPOSE_DEV) up --build -d --wait
+	@sh scripts/urls.sh dev $(COMPOSE_DEV)
+
+## Build and start production mode publicly in the background, then print URLs
+prod: .env
+	@$(COMPOSE_DEV) down --remove-orphans >/dev/null 2>&1 || true
+	@$(COMPOSE_PROD) build backend
+	@$(COMPOSE_PROD) build proxy
+	@$(COMPOSE_PROD) up -d --wait
+	@sh scripts/urls.sh prod $(COMPOSE_PROD)
+
+## Stop and remove dev and prod Compose containers and networks, keeping volumes
+down:
+	@$(COMPOSE_DEV) down --remove-orphans >/dev/null 2>&1 || true
+	@$(COMPOSE_PROD) down --remove-orphans >/dev/null 2>&1 || true
+
+## Follow logs of the active stack (MODE=dev|prod overrides; S=service, N=lines)
+logs: .env
+	@mode=$(MODE); \
+	if [ -z "$$mode" ]; then \
+		if [ -n "$$(docker ps -q --filter label=com.docker.compose.project=pointblank-prod)" ]; then \
+			mode=prod; \
+		else \
+			mode=dev; \
+		fi; \
+	fi; \
+	sh scripts/docker-dev.sh "$$mode" logs --follow $(if $(N),--tail=$(N)) $(S)
+
+## Show dev and prod Compose containers, including stopped ones
+ps: .env
+	@$(LOG) info "=== Dev containers ==="
+	@$(COMPOSE_DEV) ps --all
+	@$(LOG) info "=== Prod containers ==="
+	@$(COMPOSE_PROD) ps --all
+
+# -- SPECIAL COMMANDS -- #
+
+## Create or complete .env ('AUTO=1' -> auto mode)
+setup:
+	@sh scripts/setup.sh $(if $(filter 1,$(AUTO)),--auto)
+
+## Run unit and end-to-end tests
+test: .env
+	@$(COMPOSE_PROD) down --remove-orphans >/dev/null 2>&1 || true
+	@sh scripts/test.sh $(COMPOSE_DEV)
+
+## Diagnostic report
+doctor:
+	@sh scripts/doctor.sh
+
+## List documented targets by section
+help:
+	@$(LOG) info "list of all targets in the Makefile"
+	@awk -f scripts/makefile-help.awk Makefile
+
+# -- INTERNAL -- #
+
+.env:
+	@$(LOG) die "'.env' file is missing: create one, or run 'make setup'"

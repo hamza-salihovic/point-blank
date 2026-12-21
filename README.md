@@ -45,7 +45,8 @@ Presented in a dark, industrial, PS1-era low-poly 3D aesthetic. Items/charges ma
 git clone --branch dev https://git.42austria.org/hasaliho/ft_transcendence.git
 cd ft_transcendence
 
-# 2. Start the dev stack. Make creates .env on the first run.
+# 2. Create .env, then start the dev stack.
+make setup
 make            # same as: make dev
 
 # Production stack (Vite build served by Caddy, prod deps only)
@@ -61,7 +62,7 @@ Open the URL printed by `make`/`make dev`/`make prod`. Caddy serves a local cert
 
 To change a port, set `HTTP_PORT` or `HTTPS_PORT` in `.env` and run `make` (or `make prod`) again. For example, `HTTPS_PORT=9443` moves the site to `https://localhost:9443`. The HTTP redirect, live reload and backend origins follow the published HTTPS port for both local and LAN access.
 
-On a fresh checkout, Make copies the development settings from `.env.example` and generates a random `JWT_SECRET`. It leaves an existing `.env` alone. If yours predates the auth API, add `JWT_SECRET` with a value from `openssl rand -hex 32`. Keep `.env` private. Postgres is accessible only on the Docker network.
+Run `make setup` to create `.env` from `.env.example` or fill missing settings. Setup generates `JWT_SECRET` if needed and leaves existing values alone. If yours predates the auth API, add `JWT_SECRET` with a value from `openssl rand -hex 32`. Keep `.env` private. Postgres is accessible only on the Docker network.
 
 The temporary `Makefile` wraps the common commands. `make` (`make dev`) starts the dev stack with hot reload and waits for the site and API to respond. `make prod` builds the production images (Vite frontend, Nest backend with production dependencies only, Caddy static server) and starts them. `make down` stops both modes. `make lan` runs dev with the detected LAN IPv4 as `PUBLIC_HOST`. `make test` runs unit and e2e tests in the dev image. `make check-42` verifies optional 42 credentials. `make prepare` creates `.env` and the shared volumes. `make doctor` prints Docker/Compose versions, validates both compose configs and lists containers. `make clean` stops the stacks and deletes host build outputs; `make fclean` also removes images, the shared data volumes (including match history), and keeps `.env`.
 
@@ -84,7 +85,7 @@ More setup detail: [Forgejo wiki — Local Development & Setup](https://git.42au
 
 Only the host needs Docker. The second computer needs Chrome and access to the host's HTTPS port (443 on regular Docker, 8443 on rootless Docker, or your `HTTPS_PORT` override).
 
-1. **Before sharing the stack**, run `make dev` once on the host to create `.env`. Choose a private `SEED_USER_PASSWORD` for the demo. If `JWT_SECRET` is missing or still `change-me`, generate one with `openssl rand -hex 32`. Share only the demo password with the other player.
+1. **Before sharing the stack**, run `make setup` on the host to create `.env`. Choose a private `SEED_USER_PASSWORD` for the demo. If `JWT_SECRET` is missing or still `change-me`, generate one with `openssl rand -hex 32`. Share only the demo password with the other player.
 2. Run `make lan` on the host. It detects the IPv4 address on the default route and sets `PUBLIC_HOST` for this run. It leaves an existing `.env` unchanged, including older files that only specify `WEB_ORIGIN`.
 3. Open the **Ready at** URL on the host and the **LAN** URL on the second computer. For example, rootless Docker prints `https://localhost:8443` and `https://192.168.1.42:8443`. Accept Caddy's local certificate on each computer.
 4. Log in with different accounts, for example `hasaliho@pointblank.local` and `vpoka@pointblank.local`, using the demo password. In the Lobby, enter the same room name on both computers. Click **Create** on one computer, then **Join** on the other.
@@ -95,7 +96,7 @@ Run `make dev` to return to the host configured in `.env` (localhost by default)
 
 ### Tests
 
-[Vitest](https://vitest.dev/) runs the backend tests. Unit tests (`backend/src/**/*.spec.ts`) need nothing else. E2E tests (`backend/test/**/*.e2e-spec.ts`) boot the whole Nest app against Postgres and use their own database: `DATABASE_URL` with `_test` appended (e.g. `pointblank_test`), created and migrated automatically. Set `TEST_DATABASE_URL` to use another one; its name must end in `_test`, because the suite empties every table. The gateway tests start the real `GameGateway` on a free port and drive it with real Socket.IO clients, so they need no browser and no database.
+[Vitest](https://vitest.dev/) runs the backend tests. Unit tests (`backend/src/**/*.spec.ts`) need nothing else. E2E tests (`backend/test/**/*.e2e-spec.ts`) boot the whole Nest app against Postgres and use their own database: the configured database with `_test` appended (e.g. `pointblank_test`), created and migrated automatically. Set `TEST_DATABASE_URL` to use another one; its name must end in `_test`, because the suite empties every table. The gateway tests start the real `GameGateway` on a free port and drive it with real Socket.IO clients, so they need no browser and no database.
 
 ```bash
 # All tests in the dev image, with the stack running or stopped
@@ -110,33 +111,24 @@ sh docker-dev.sh dev exec backend npx -w @pointblank/backend vitest run src/auth
 sh docker-dev.sh dev exec backend npx -w @pointblank/backend vitest run --config vitest.config.e2e.mts -t "login"
 ```
 
-The same `npm test` / `npm run test:e2e` work on the host (on Node 22, 22.22.3+ is recommended) once `.env` points `DATABASE_URL` at a reachable Postgres. The avatar tests in `test:e2e` also need Pillow for the `python3` on your `PATH`. Install `python3-pil` on Debian or Ubuntu, or install `pillow` in an active virtual environment. `pip install --user` won't work because the backend runs Python in isolated mode. CI runs both in *CI - Lint & Typecheck*.
+The same `npm test` / `npm run test:e2e` work on the host (on Node 22, 22.22.3+ is recommended) once `DATABASE_URL` is exported pointing at a reachable Postgres (or `TEST_DATABASE_URL` for the e2e suite). The avatar tests in `test:e2e` also need Pillow for the `python3` on your `PATH`. Install `python3-pil` on Debian or Ubuntu, or install `pillow` in an active virtual environment. `pip install --user` won't work because the backend runs Python in isolated mode. CI runs both in *CI - Lint & Typecheck*.
 
 ### Optional 42 login
 
-Run `make dev` once to create `.env` and see your HTTPS address. Skip this section for password-only login.
+Run `make setup` to create `.env`, then `make dev` once to see your HTTPS address. Skip this section for password-only login.
 
 1. In your [42 Intra application](https://profile.intra.42.fr/oauth/applications), select the `public` scope. Set the redirect URI to your HTTPS address followed by `/api/auth/42/callback`, for example `https://localhost:8443/api/auth/42/callback`.
-2. Remove the old `COMPOSE_FILE` line if you used the previous 42 setup. Copy the three optional settings from [.env.example](.env.example) into `.env`. Use the public application UID and the exact browser origin, including any nonstandard port. Omit the trailing slash.
+2. Fill all three 42 login settings in `.env` (or run `make setup` and answer yes to `Set up 42 login?`). Use the public application UID and the exact browser origin, including any nonstandard port. Omit the trailing slash.
 
    ```dotenv
-   FORTY_TWO_SECRET_FILE=${HOME}/.config/pointblank/42-secret
    FORTY_TWO_CLIENT_ID=your-public-application-uid
    FORTY_TWO_ORIGIN=https://localhost:8443
+   FORTY_TWO_SECRET=your-application-secret
    ```
 
-3. Save **only the application secret** in `~/.config/pointblank/42-secret` as one line. Docker Compose mounts this file read-only in the backend as a secret. To create it with private permissions and open it in your editor, run
+3. Run `make dev`. It checks that the backend loaded the settings and prints the login URL.
 
-   ```sh
-   mkdir -p ~/.config/pointblank
-   touch ~/.config/pointblank/42-secret
-   chmod 600 ~/.config/pointblank/42-secret
-   "${EDITOR:-nano}" ~/.config/pointblank/42-secret
-   ```
-
-4. Run `make dev`. It checks that the backend loaded the settings and prints the login URL. Run `make check-42` to verify the credentials directly with 42. The check discards the application token.
-
-If the buttons are missing, compare the browser address with `FORTY_TWO_ORIGIN`. If 42 rejects the redirect, check the full callback URL from step 1. After replacing the secret, run `make down` followed by `make dev` to mount the new file.
+If the buttons are missing, compare the browser address with `FORTY_TWO_ORIGIN`. If 42 rejects the redirect, check the full callback URL from step 1. Keep `.env` private (mode 600): the application secret is stored there. After replacing the secret, run `make down` followed by `make dev` to recreate the backend with the new value.
 
 To link an existing account, sign in with your password and open **Edit profile**. Shared demo accounts cannot link.
 

@@ -30,8 +30,3 @@ volumes:
   caddy_data:
     external: true
     name: ft_transcendence_caddy_data
-
-secrets:
-  forty_two_secret:
-    # Compose requires an existing source. An empty read keeps 42 disabled by default.
-    file: ${FORTY_TWO_SECRET_FILE:-/dev/null}
