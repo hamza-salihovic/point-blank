@@ -14,7 +14,7 @@ on:
       - 'backend/prisma/**'
       - 'backend/prisma.config.ts'
       - 'proxy/Caddyfile*'
-      - '.forgejo/workflows/ci-docker-build.yml'
+      - '.github/workflows/ci-docker-build.yml'
 
 jobs:
   docker-build:
