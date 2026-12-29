@@ -19,8 +19,6 @@ Two players sit across from each other with a publicly known mix of **live** and
 - **Live shell:** the target loses 1 HP; the turn passes if both players are still alive.
 - A **round** ends when a player reaches **0 HP**. Matches are **best-of-3** (first to 2 round wins).
 
-Full game rules live in the [Forgejo Wiki: Point Blank Game Mechanics](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Point-Blank-Mechanics).
-
 ### Key Features
 
 - **Core Tabletop Game Loop:** Server-authoritative 2-player matches with public shell counts, hidden shell order, 3 HP per round, and best-of-3 match progression.
@@ -55,8 +53,8 @@ Full game rules live in the [Forgejo Wiki: Point Blank Game Mechanics](https://g
 
 ```bash
 # 1. Clone the repository
-git clone --branch dev https://git.42austria.org/hasaliho/ft_transcendence.git
-cd ft_transcendence
+git clone https://github.com/hamza-salihovic/point-blank.git
+cd point-blank
 
 # 2. Create .env interactively (or use: make setup AUTO=1)
 make setup
@@ -262,21 +260,18 @@ curl -ksS -o /dev/null -w '%{http_code}\n' -H "X-API-Key: $KEY" "$V1/friends"
 - **Diagnostics:** Start troubleshooting with `make doctor`, `make ps`, and `make logs N=80 S=backend`. For direct Compose access with rootless/port detection, use `sh scripts/docker-dev.sh <dev|prod> <compose args>`.
 - **Busy ports:** Set `HTTP_PORT` / `HTTPS_PORT` in `.env` (above `1023` on campus workstations) and rerun `make dev` or `make prod`.
 
-More setup detail: [Forgejo Wiki: Local Development & Setup](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Local-Development-Setup).
-
 </details>
 
 ### Project Structure
 
 ```text
-ft_transcendence/
+point-blank/
 |-- frontend/                # React 19 (Vite 8) + TypeScript + Tailwind CSS 4 + Three.js + Rapier
 |-- backend/                 # NestJS 12 + Prisma 7 (auth, users, game, chat, friends, presence, leaderboard, public-api, health)
 |-- shared/                  # Shared Zod 4 schemas & TypeScript contracts (game state, socket events, DTOs)
 |-- proxy/                   # Caddy 2 dev/prod Caddyfiles and startup entrypoint
 |-- scripts/                 # Operational helpers (setup, docker-dev, doctor, test, urls, prompt, lib, makefile-help)
-|-- .forgejo/                # Issue templates and CI workflows (lint/typecheck/tests, Prisma, Docker, issue sync)
-|-- .github/                 # GitHub mirror issue redirect to Forgejo
+|-- .github/                 # CI workflows (lint/typecheck/tests, Prisma, Docker)
 |-- Dockerfile               # Multi-stage build (Node 22 dev & backend-prod + Caddy proxy-prod)
 |-- docker-compose.yml       # Shared PostgreSQL 16 service and persistent external volumes
 |-- docker-compose.dev.yml   # Local development overlay (hot reload, 127.0.0.1 bind)
@@ -303,10 +298,9 @@ ft_transcendence/
 
 ## Project Management
 
-- **Task Breakdown & Tracking:** Work is split into scoped tasks on [Forgejo Issues](https://git.42austria.org/hasaliho/ft_transcendence/issues) using our [task template](.forgejo/ISSUE_TEMPLATE/task.md) and assigned by domain/role. The GitHub repository acts as a read-only mirror with automated Forgejo-to-GitHub issue sync (`.forgejo/workflows/sync-issues.yml`) and redirects new issue creation back to Forgejo.
-- **Documentation:** Architecture notes, setup guides, git rules, and socket/game contracts are maintained in the [Forgejo Wiki](https://git.42austria.org/hasaliho/ft_transcendence/wiki).
-- **Communication & Meetings:** Daily coordination takes place on a private **Discord** server, with a weekly team sync every **Friday at 17:00** to review progress, demo completed flows, and clear blockers.
-- **Git & CI Workflow:** Features and fixes are developed on `feat/*` / `fix/*` branches off `dev`, merged into `dev` via pull request after peer review and automated CI checks (`ci-lint-typecheck.yml`, `ci-prisma.yml`, `ci-docker-build.yml`), and promoted from stable `dev` to `main`. See [Git & Branching Workflow](https://git.42austria.org/hasaliho/ft_transcendence/wiki/Git-Workflow).
+- **Task Breakdown & Tracking:** Work was split into scoped issues on the 42 Vienna Forgejo server and assigned by domain and role. Issues, pull requests and the wiki are not part of this repository. For this public version, commit messages were rewritten for clarity and private email addresses were removed. Commit authors and dates are unchanged.
+- **Communication & Meetings:** Daily coordination took place on a private **Discord** server, with a weekly team sync every **Friday at 17:00** to review progress, demo completed flows, and clear blockers.
+- **Git & CI Workflow:** Features and fixes were developed on `feat/*` / `fix/*` branches off `dev`, merged into `dev` via pull request after peer review and automated CI checks (`ci-lint-typecheck.yml`, `ci-prisma.yml`, `ci-docker-build.yml`), and promoted from stable `dev` to `main`.
 
 ---
 
@@ -493,35 +487,35 @@ Evaluators must validate 14 core points before awarding up to 5 bonus points (ma
 
 ## Individual Contributions
 
-### hasaliho
+### hasaliho (Hamza Salihovic)
 
 Set up the Docker architecture and CI pipelines, built authentication and session handling, connected lobby rooms to live matches, and implemented the turn clock and reconnection rules. Also built direct-message chat, profile editing, isolated avatar uploads, the design system foundation, and the public API.
 
-- **Challenge - Campus rootless Docker:** On 42 campus workstations, rootless Docker rejected host UIDs during builds and could not bind privileged port `443`. Solved by detecting the active Docker mode at runtime, mapping the container user to `0:0` in rootless mode, and defaulting to ports `8080`/`8443` so both environments work the same way via `make dev`. ([PR #135](https://git.42austria.org/hasaliho/ft_transcendence/pulls/135))
+- **Challenge - Campus rootless Docker:** On 42 campus workstations, rootless Docker rejected host UIDs during builds and could not bind privileged port `443`. Solved by detecting the active Docker mode at runtime, mapping the container user to `0:0` in rootless mode, and defaulting to ports `8080`/`8443` so both environments work the same way via `make dev`.
 
 ### vpoka
 
 Built the core game engine, integrated it with the game gateway, implemented the five CPU opponent presets, and introduced the game event bus. Implemented optional 42 OAuth (registration, login, and linking), real-time presence tracking across backend and UI, friendship concurrency fixes, dependency upgrades, legal page updates, and the reworked `Makefile`, interactive `.env` setup, and diagnostic/wrapper scripts (`scripts/`).
 
-- **Challenge - Concurrent friend requests:** A delayed friend-request acceptance could overwrite a block. Solved by restricting acceptance to strictly `PENDING` rows and replacing friendships with blocks atomically inside a database transaction, verified with PostgreSQL row-lock concurrency tests. ([PR #143](https://git.42austria.org/hasaliho/ft_transcendence/pulls/143))
+- **Challenge - Concurrent friend requests:** A delayed friend-request acceptance could overwrite a block. Solved by restricting acceptance to strictly `PENDING` rows and replacing friendships with blocks atomically inside a database transaction, verified with PostgreSQL row-lock concurrency tests.
 
 ### johuber
 
 Built the lobby, in-game HUD, client socket state management, match result screens, social chat/friends drawer, and leaderboard UI. Authored the Privacy Policy and Terms of Service pages.
 
-- **Challenge - Match result without a running snapshot:** When a second browser tab took over an active match and missed the snapshot before the final event, it could remain stuck on the waiting screen. Solved by allowing the client to accept terminal match results when no conflicting match is active and cleanly return to the lobby, backed by unit tests for both missing snapshots and unrelated match events. ([PR #126](https://git.42austria.org/hasaliho/ft_transcendence/pulls/126))
+- **Challenge - Match result without a running snapshot:** When a second browser tab took over an active match and missed the snapshot before the final event, it could remain stuck on the waiting screen. Solved by allowing the client to accept terminal match results when no conflicting match is active and cleanly return to the lobby, backed by unit tests for both missing snapshots and unrelated match events.
 
 ### kmashkoo
 
 Built the Three.js tabletop scene, PS1-style material shaders, Rapier physics integration, and sound effects, and wired live gameplay events into the 3D scene. Implemented the application shell, theming, login/registration screens, profile views, achievements UI, and the multi-stage Alpine `Dockerfile` and `dev`/`prod` Docker Compose rework.
 
-- **Challenge - Safe 3D scene disposal:** Navigating away from a match could attempt to free the Rapier physics world twice, and an error in one cleanup step could leak remaining GPU/physics resources. Solved by guarding physics disposal against double-free and isolating each cleanup step so all resources are reliably released. ([PR #179](https://git.42austria.org/hasaliho/ft_transcendence/pulls/179))
+- **Challenge - Safe 3D scene disposal:** Navigating away from a match could attempt to free the Rapier physics world twice, and an error in one cleanup step could leak remaining GPU/physics resources. Solved by guarding physics disposal against double-free and isolating each cleanup step so all resources are reliably released.
 
 ### kmautner
 
 Designed the Prisma/PostgreSQL schema, implemented the user and friendship APIs, match recording, JSON replay logs, and initial leaderboard backend. Modeled the 3D shotgun, shells, and table assets, removed development-only user endpoints, and contributed to project documentation.
 
-- **Challenge - Recording CPU matches without fake users:** CPU opponents have runtime game IDs but no database `User` rows. Solved by making player/winner foreign keys nullable (`onDelete: SetNull`), flagging bot games with `isBotMatch`, and updating only the human player's single-player (`sp_*`) counters to keep practice games separate from multiplayer records. ([PR #110](https://git.42austria.org/hasaliho/ft_transcendence/pulls/110))
+- **Challenge - Recording CPU matches without fake users:** CPU opponents have runtime game IDs but no database `User` rows. Solved by making player/winner foreign keys nullable (`onDelete: SetNull`), flagging bot games with `isBotMatch`, and updating only the human player's single-player (`sp_*`) counters to keep practice games separate from multiplayer records.
 
 ---
 
@@ -529,7 +523,6 @@ Designed the Prisma/PostgreSQL schema, implemented the user and friendship APIs,
 
 ### Documentation & References
 
-- [Project Wiki (Forgejo)](https://git.42austria.org/hasaliho/ft_transcendence/wiki)
 - [TypeScript Handbook](https://www.typescriptlang.org/docs/) & [Zod Documentation](https://zod.dev/)
 - [React](https://react.dev/), [Vite](https://vite.dev/), & [Tailwind CSS](https://tailwindcss.com/docs)
 - [NestJS Documentation](https://docs.nestjs.com/) & [Socket.IO Documentation](https://socket.io/docs/v4/)
@@ -548,7 +541,7 @@ Designed the Prisma/PostgreSQL schema, implemented the user and friendship APIs,
 As required by the `ft_transcendence` subject, AI coding assistants were used during this project for:
 
 - **Research & Planning:** Comparing stack options against the subject requirements and checking evaluation criteria.
-- **Implementation, Debugging & Testing:** Assisting with feature development, refactoring, bug investigation, shell/Makefile tooling, and writing unit/E2E tests (repository history includes AI-assisted commits, including commits with `Co-Authored-By: Claude Opus 5.5` trailers).
+- **Implementation, Debugging & Testing:** Assisting with feature development, refactoring, bug investigation, shell/Makefile tooling, and writing unit/E2E tests.
 - **Documentation:** Auditing and updating this README, schema summaries, and module descriptions against the repository.
 - **Learning & Onboarding:** Helping team members transition from C/C++ to TypeScript, React, NestJS, and Prisma.
 
