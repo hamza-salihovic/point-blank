@@ -6,7 +6,6 @@ import type {
     ShotTarget,
 } from "@pointblank/shared";
 import { Button } from "./ui/Button";
-import goodbyeUrl from "../assets/audio/goodbye.mp3?url";
 
 const URGENT_TURN_MS = 10_000;
 
@@ -189,9 +188,6 @@ export function GameHud({ state, lastShot, roundWinnerId, playerId, usernames, s
                         onClick={() => {
                             if (!window.confirm("Are you sure you want to forfeit the match?"))
                                 return;
-							const audio = new Audio(goodbyeUrl);
-							audio.volume = 1;
-							audio.play().catch(()=>{}); 
                             onForfeit();
                         }}
                     >
